@@ -161,6 +161,7 @@ const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 
 /* Adatok: id szerint tárolva, "mod" időbélyeggel, hogy később szinkronizálni lehessen. */
 const empty=()=>({ings:{},meals:{},pots:{}});
+let afterStore=null;
 function load(k,def){try{return JSON.parse(localStorage.getItem(k))||def}catch(e){return def}}
 let db=Object.assign(empty(),load(KEY,{}));
 let draft=Object.assign({items:{},name:"",id:null,pot:"",weight:"",portion:""},load(DKEY,{}));
@@ -215,7 +216,7 @@ function measHtml(){
 }
 let tab="calc",openMeal=null, temp=null, editIng=null, editPot=null, query="", cooking=false;
 
-function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){alert("Nem sikerült menteni: a böngésző nem engedi a tárolást (privát mód?).")}}
+function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){alert("Nem sikerült menteni: a böngésző nem engedi a tárolást (privát mód?).")}if(afterStore)afterStore()}
 const saveDb=()=>store(KEY,db), saveDraft=()=>store(DKEY,draft);
 function put(coll,obj){obj.mod=Date.now();db[coll][obj.id]=obj;saveDb()}
 function drop(coll,id){db[coll][id]={id,del:true,mod:Date.now()};saveDb()}
@@ -401,12 +402,12 @@ pots(){
 },
 save(){
   const goal=goals[who]||0;
-  return `<h1>Beállítások</h1><div class="card"><h2>Ki használja?</h2><div class="btns">${PEOPLE.map(n=>`<button class="${n===who?"p":""}" data-act="person" data-name="${n}" aria-pressed="${n===who}">${n===who?"✓ ":""}${n}</button>`).join("")}</div></div>
+  return `<h1>Beállítások</h1>${typeof accountCard==="function"?accountCard():""}
   <form class="card" id="goalForm"><h2>${who} napi kerete</h2><label class="f">Napi keret (kcal)</label><input name="goal" inputmode="numeric" placeholder="írd be a saját keretedet" value="${goal||""}"><div class="btns"><button class="p">Keret mentése</button></div><div class="res mut">${goal?"Jelenlegi keret: "+kc(goal):"Még nincs megadva."}</div></form>
   <div class="card"><h2>Mozgás beszámítása</h2><div class="mut">Az elégetett kalóriából ennyi adódik ${who} napi keretéhez.</div><div class="pct" id="pctval">${pctOf()}%</div><input type="range" id="pct" min="0" max="100" step="5" value="${pctOf()}" aria-label="Mozgás beszámítása százalékban"><div class="mut" id="pctex">${pctExample(pctOf())}</div></div>
   ${routineSettings()}
   ${measHtml()}
-  <div class="card"><h2>Biztonsági mentés</h2>Az adatok most csak ezen a készüléken, ebben a böngészőben vannak. Időnként mentsd el őket fájlba.
+  <div class="card"><h2>Biztonsági mentés</h2>Belépés után az adatok a közös tárhelyen is megvannak. Időnként azért érdemes fájlba is menteni.
   <div class="btns"><button class="p" data-act="export">Mentés fájlba</button></div>
   <label class="f">Betöltés fájlból (a meglévő adatokhoz hozzáfésüli)</label><input type="file" id="import" accept=".json,application/json"></div>`;
 }
@@ -594,6 +595,7 @@ document.addEventListener("change",e=>{
 });
 document.addEventListener("submit",e=>{
   e.preventDefault();
+  if(e.target.id==="loginForm")return login(e.target);
   if(e.target.id==="moveForm"){
     const el=e.target.elements, kcal=Math.round(num(el.kcal.value));
     if(!kcal||kcal<0)return alert("Írd be, hány kcal-t égettél el.");
@@ -629,6 +631,146 @@ document.addEventListener("submit",e=>{
   if(isIng){obj.type=v("type");obj.kcal=amount;if(obj.type==="unit")obj.unit=v("unit")}else obj.g=amount;
   put(coll,obj);editIng=editPot=null;render();toast(name+(cur?" módosítva":" hozzáadva"));
 });
+render();
+</script>
+<script>
+"use strict";
+/* ---- bejelentkezés és közös tárhely (Firebase) ----
+   A telefon saját tárolója marad az elsődleges: net nélkül is működik minden.
+   Az "árnyék" azt jegyzi meg, mi van már fent; ami eltér tőle, azt küldjük fel. */
+const FB={apiKey:"AIzaSyCgy6IRnmqVq0z_ZPFKOFaAhOXViH_FWwA",authDomain:"kaloria-34bbd.firebaseapp.com",projectId:"kaloria-34bbd",storageBucket:"kaloria-34bbd.firebasestorage.app",messagingSenderId:"228949488801",appId:"1:228949488801:web:1cfa0fe05e7bd0534f2ce0"};
+const SDK="https://www.gstatic.com/firebasejs/13.5.1/";
+const USERS={"ViBvIbMzaZbupkCaJsb2oDjRlcv1":"Zozo","o24M1pkVAKbwIX7djMlWGPyWvJS2":"Timi"};
+const SKEY="kaloria-arnyek";
+
+async function firebaseBackend(){
+  const [{initializeApp},A,F]=await Promise.all(["app","auth","firestore"].map(n=>import(SDK+"firebase-"+n+".js")));
+  const app=initializeApp(FB), auth=A.getAuth(app), fire=F.getFirestore(app);
+  return {
+    onUser:cb=>A.onAuthStateChanged(auth,u=>cb(u?u.uid:null)),
+    signIn:(email,pass)=>A.signInWithEmailAndPassword(auth,email,pass),
+    signOut:()=>A.signOut(auth),
+    listen:(path,cb,fail)=>F.onSnapshot(F.collection(fire,path),{includeMetadataChanges:true},
+      s=>cb(s.docs.filter(d=>!d.metadata.hasPendingWrites).map(d=>d.data()),!s.metadata.fromCache),fail),
+    set:(path,id,data)=>F.setDoc(F.doc(fire,path,id),data)
+  };
+}
+
+let cloud=null, account=null, me="", stops=[], ready={}, sending={}, syncError="", pushTimer=null, dirty=false, loadingCloud=false;
+let shadow=load(SKEY,{});
+const saveShadow=()=>{try{localStorage.setItem(SKEY,JSON.stringify(shadow))}catch(e){}};
+const canon=x=>JSON.stringify(x,(k,v)=>v&&typeof v==="object"&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(key=>[key,v[key]])):v);
+
+/* Minden gyűjtemény: honnan olvassuk, hová írjuk, melyik útvonalon van fent. */
+const shared=c=>({path:()=>"kozos/adat/"+c, read:()=>db[c], write:x=>{db[c][x.id]=x}, save:saveDb});
+function personal(c,getArr,setArr,save){
+  return {path:()=>"szemelyes/"+account+"/"+c,
+    read:()=>Object.fromEntries(getArr().filter(x=>whoOf(x)===me).map(x=>[x.id,{...x,who:me}])),
+    write:x=>{const rest=getArr().filter(y=>y.id!==x.id);if(!x.del){const i=getArr().findIndex(y=>y.id===x.id);rest.splice(i<0?rest.length:i,0,x)}setArr(rest)},
+    save};
+}
+const SYNC={
+  ings:shared("ings"), meals:shared("meals"), pots:shared("pots"),
+  log:personal("log",()=>log,v=>{log=v},()=>store(LKEY,log)),
+  meas:personal("meas",()=>meas,v=>{meas=v},()=>store("kaloria-meresek",meas)),
+  routines:personal("routines",()=>routines,v=>{routines=v},saveRoutines),
+  settings:{path:()=>"szemelyes/"+account+"/beallitas",
+    read:()=>goals[me]||movePct[me]!==undefined?{fo:{id:"fo",goal:goals[me]||0,pct:movePct[me]??100}}:{},
+    write:x=>{if(x.goal)goals[me]=x.goal;if(Number.isFinite(x.pct))movePct[me]=x.pct},
+    save:()=>{store("kaloria-keretek",goals);store("kaloria-mozgas",movePct)}}
+};
+const shadowOf=c=>shadow[account+":"+c]||(shadow[account+":"+c]={});
+
+/* Ami helyben más, mint amit utoljára fent láttunk, az felmegy. */
+function push(){
+  if(!account)return;
+  for(const [c,s] of Object.entries(SYNC)){
+    if(!ready[c])continue;
+    const cur=s.read(), sh=shadowOf(c), out={...cur};
+    for(const id of Object.keys(sh))if(!(id in out)&&!JSON.parse(sh[id]).del)out[id]={id,del:true,mod:Date.now()};
+    for(const [id,x] of Object.entries(out)){
+      const clean=JSON.parse(JSON.stringify(x)), str=canon(clean), key=c+"/"+id;
+      const same=clean.del&&sh[id]&&JSON.parse(sh[id]).del;
+      if(str===sh[id]||same||sending[key]===str)continue;
+      sending[key]=str;
+      cloud.set(s.path(),id,clean).then(()=>{sh[id]=str;if(sending[key]===str)delete sending[key];saveShadow();showState()})
+        .catch(e=>{delete sending[key];syncError=e.code||String(e);showState()});
+    }
+  }
+  showState();
+}
+/* Ami fentről jön. Ha mindkét oldalon változott, a frissebb ("mod") nyer. */
+function apply(c,docs){
+  const s=SYNC[c], sh=shadowOf(c), cur=s.read();
+  let changed=false;
+  for(const r of docs){
+    if(!r||!okId(r.id))continue;
+    const local=cur[r.id], rs=canon(r), ls=local?canon(local):undefined, ss=sh[r.id];
+    if(rs===ls){sh[r.id]=rs;continue}
+    if(rs===ss)continue;
+    if(ls!==ss&&local&&(local.mod||0)>(r.mod||0))continue;
+    s.write(r);sh[r.id]=rs;
+    if(local||!r.del)changed=true;
+  }
+  if(changed)s.save();
+  saveShadow();
+  return changed;
+}
+function refresh(){
+  if(openMeal&&!get("meals",openMeal)){openMeal=temp=null;cooking=false}
+  const a=document.activeElement;
+  if(a&&$("#view").contains(a)&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)&&a.type!=="checkbox"){dirty=true;return}
+  dirty=false;const y=$("#view").scrollTop;render();$("#view").scrollTop=y;
+}
+document.addEventListener("focusout",()=>setTimeout(()=>{if(dirty)refresh()},250));
+
+function disconnect(){stops.forEach(f=>f());stops=[];ready={};sending={}}
+function connect(uid){
+  disconnect();
+  if(uid&&!USERS[uid]){syncError="Ez a fiók nincs felvéve az appba.";cloud.signOut();return}
+  account=uid;me=uid?USERS[uid]:"";
+  if(uid){
+    who=me;store("kaloria-szemely",who);syncError="";
+    for(const [c,s] of Object.entries(SYNC))stops.push(cloud.listen(s.path(),(docs,fromServer)=>{
+      if(!fromServer)return;
+      const changed=apply(c,docs);ready[c]=true;push();
+      if(changed)refresh();
+    },e=>{syncError=e.code||String(e);showState()}));
+  }
+  refresh();
+}
+async function startSync(factory){
+  if(loadingCloud)return;
+  loadingCloud=true;disconnect();
+  try{cloud=await factory();syncError="";cloud.onUser(connect)}
+  catch(e){cloud=null;syncError="offline";showState()}
+  loadingCloud=false;
+}
+function syncState(){
+  if(!navigator.onLine)return "📴 Nincs internet. A változások megmaradnak, később elküldöm.";
+  if(syncError)return syncError==="permission-denied"?"⚠️ Nincs jogosultság a közös tárhelyhez.":syncError==="offline"?"📴 A közös tárhely most nem érhető el.":"⚠️ Hiba: "+esc(syncError);
+  if(!cloud||Object.keys(ready).length<Object.keys(SYNC).length)return "⏳ Kapcsolódás…";
+  return Object.keys(sending).length?"⏳ Küldés…":"✅ Minden szinkronban";
+}
+function showState(){const el=$("#syncstate");if(el)el.innerHTML=syncState()}
+function accountCard(){
+  if(account)return `<div class="card"><h2>Bejelentkezve: ${me}</h2><div id="syncstate">${syncState()}</div><div class="btns"><button data-act="logout">Kijelentkezés</button></div></div>`;
+  return `<form class="card" id="loginForm"><h2>Belépés a közös listához</h2>
+  <label class="f">E-mail</label><input name="email" type="email" autocomplete="username" required>
+  <label class="f">Jelszó</label><input name="pass" type="password" autocomplete="current-password" required>
+  <div class="btns"><button class="p">Belépés</button></div><div class="res mut" id="syncstate">${cloud&&!syncError?"Belépés nélkül az adatok csak ezen a készüléken vannak.":syncState()}</div></form>
+  <div class="card"><h2>Ki használja?</h2><div class="btns">${PEOPLE.map(n=>`<button class="${n===who?"p":""}" data-act="person" data-name="${n}">${n===who?"✓ ":""}${n}</button>`).join("")}</div></div>`;
+}
+async function login(form){
+  if(!cloud){await startSync(firebaseBackend);if(!cloud)return alert("Nincs kapcsolat. Ellenőrizd az internetet, és próbáld újra.")}
+  try{await cloud.signIn(form.elements.email.value.trim(),form.elements.pass.value);toast("Sikeres belépés")}
+  catch(e){alert(e.code==="auth/network-request-failed"?"Nincs internetkapcsolat.":e.code==="auth/too-many-requests"?"Túl sok próbálkozás, várj egy kicsit.":"Nem sikerült belépni. Ellenőrizd az e-mail címet és a jelszót.")}
+}
+acts.logout=()=>{if(confirm("Kijelentkezel? Az adatok ezen a készüléken megmaradnak, de nem szinkronizálódnak."))cloud.signOut()};
+afterStore=()=>{clearTimeout(pushTimer);pushTimer=setTimeout(push,300)};
+window.addEventListener("online",()=>{if(!cloud)startSync(firebaseBackend);else push();showState()});
+window.addEventListener("offline",showState);
+startSync(firebaseBackend);
 render();
 </script>
 </body>
