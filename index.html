@@ -316,7 +316,7 @@ function addEaten(f){
 }
 document.addEventListener("input",e=>{
   if(e.target.id==="eatQty"){const i=get("ings",eatId);$("#eatKcal").textContent=kc(kcalOf(i,eatAmount(i,e.target.value)))}
-  else if(e.target.id==="eatSearch"){const q=e.target.value.toLowerCase().trim();document.querySelectorAll("#eatForm [data-find]").forEach((r,n)=>r.hidden=q?!r.dataset.find.includes(q):n>=6)}
+  else if(e.target.id==="eatSearch"){const q=plain(e.target.value);document.querySelectorAll("#eatForm [data-find]").forEach((r,n)=>r.hidden=q?!plain(r.dataset.find).includes(q):n>=6)}
 });
 document.addEventListener("change",e=>{if(e.target.id==="eatUnit"){eatBox=!!e.target.value;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)}});
 function todayHtml(){
@@ -487,7 +487,9 @@ function render(){
   $("#nav").innerHTML=TABS.map(([id,ic,t])=>`<button data-go="${id}" class="${tab===id?"on":""}"><span>${ic}</span>${t}</button>`).join("");
   filter();numbers();
 }
-function filter(){document.querySelectorAll("#rows .row").forEach(r=>r.style.display=r.dataset.name.includes(query.toLowerCase().trim())?"":"none")}
+/* Kereséshez: kisbetű, ékezet nélkül (a "turo" is megtalálja a "Túró"-t). */
+const plain=t=>t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
+function filter(){document.querySelectorAll("#rows .row").forEach(r=>r.style.display=plain(r.dataset.name).includes(plain(query))?"":"none")}
 function numbers(){
   if($("#total")){const t=totalOf(draft.items);$("#total").textContent=kc(t);if($("#res"))$("#res").innerHTML=weighResult(draft,t)}
   if($("#ttotal")){const t=totalOf(temp.items);$("#ttotal").textContent=kc(t);$("#res").innerHTML=weighResult(temp,t)}
