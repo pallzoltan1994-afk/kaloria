@@ -43,6 +43,10 @@ button.small{min-height:36px;padding:6px 14px;font-size:13px;margin-top:8px}
 .row>.small.d{flex:none;width:36px;padding:0}
 .qty{width:80px;flex:none;text-align:right;font-weight:700}
 .unit{width:52px;flex:none;font-size:13px;color:var(--mut)}
+#eatForm .links{margin:0 0 4px}
+#eatForm .row[hidden]{display:none}
+#eatForm .row .qty{width:110px}
+#eatForm .row select.usel{margin-left:0}
 .row.pack{flex-wrap:wrap;row-gap:8px}
 .row.pack .grow{flex:1 1 calc(100% - 70px)}
 .row.pack .qty{width:110px;margin-left:auto}
@@ -270,7 +274,7 @@ let movePct=load("kaloria-mozgas",{}), showMove=false;
 const pctOf=()=>movePct[who]??100;
 const eatenOf=rows=>rows.filter(x=>!x.move).reduce((s,x)=>s+x.kcal,0);
 const bonusOf=rows=>Math.round(rows.filter(x=>x.move).reduce((s,x)=>s+x.kcal,0)*pctOf()/100);
-const logRow=(x,del)=>`<div class="row"><div class="grow">${x.move?"🏃 ":""}${esc(x.name)}<div class="mut">${x.move?"mozgás, elégetve":x.r?"napi rutin":fmt(x.g)+" g"}</div></div><b class="${x.move?"burn":""}">${x.move?"+":""}${kc(x.kcal)}</b>${del?`<button class="small d" data-act="unlog" data-id="${x.id}" aria-label="${esc(x.name)} visszavonása">✕</button>`:""}</div>`;
+const logRow=(x,del)=>`<div class="row"><div class="grow">${x.move?"🏃 ":""}${esc(x.name)}<div class="mut">${x.move?"mozgás, elégetve":x.r?"napi rutin":x.amt?esc(x.amt):fmt(x.g)+" g"}</div></div><b class="${x.move?"burn":""}">${x.move?"+":""}${kc(x.kcal)}</b>${del?`<button class="small d" data-act="unlog" data-id="${x.id}" aria-label="${esc(x.name)} visszavonása">✕</button>`:""}</div>`;
 const pctExample=n=>`Például 500 kcal edzésnél ${kc(500*n/100)} jön a kerethez.`;
 /* Húzás közben csak a feliratot írjuk át, elengedéskor mentünk. */
 document.addEventListener("input",e=>{if(e.target.id==="pct"){$("#pctval").textContent=e.target.value+"%";$("#pctex").textContent=pctExample(+e.target.value)}});
@@ -284,6 +288,37 @@ function moveForm(){
   <div class="btns"><button class="p">Hozzáadás</button></div></form>`;
 }
 function addMove(name,kcal){log.push({id:uid(),who,day:today(),name,g:0,kcal,move:true});store(LKEY,log);showMove=false;render();toast(name+" hozzáadva")}
+/* Amit nem főzünk meg, csak megeszünk: alapanyag egyenesen a mai napba. */
+let showEat=false, eatId=null, eatBox=false;
+function eatForm(){
+  if(!showEat)return "";
+  const i=eatId&&get("ings",eatId);
+  if(!i){
+    const uses={};log.forEach(x=>{if(x.ing&&whoOf(x)===who)uses[x.ing]=(uses[x.ing]||0)+1});
+    const all=list("ings").sort((a,b)=>(uses[b.id]||0)-(uses[a.id]||0));
+    return `<form id="eatForm" class="box">${all.length?`<input id="eatSearch" placeholder="Mit ettél? Keresés…">${all.map((x,n)=>`<div class="row item tap" style="--c:${colorOf(n)}" data-act="eatPick" data-id="${x.id}" data-find="${esc(x.name.toLowerCase())}" ${n>=6?"hidden":""}><div class="grow">${esc(x.name)}<div class="mut">${perText(x)}</div></div></div>`).join("")}${all.length>6?`<div class="mut">A többit a keresővel találod meg.</div>`:""}`:`<div class="mut">Előbb vegyél fel alapanyagot az Alapanyag fülön.</div>`}</form>`;
+  }
+  const start=eatBox||i.type==="unit"?1:100;
+  return `<form id="eatForm" class="box"><div class="links"><button type="button" class="small" data-act="eatBack">← Másik</button></div>
+  <b>${esc(i.name)}</b><div class="mut">${perText(i)}</div>
+  <div class="row"><div class="grow">Mennyit?</div><input class="qty" id="eatQty" name="q" inputmode="decimal" value="${start}" aria-label="Mennyiség">${i.pack?`<select class="usel" id="eatUnit" aria-label="Egység"><option value="">${unitOf(i)}</option><option value="1" ${eatBox?"selected":""}>doboz</option></select>`:`<div class="unit">${esc(unitOf(i))}</div>`}</div>
+  <div class="res" id="eatKcal">${kc(kcalOf(i,eatBox?start*i.pack:start))}</div>
+  <div class="btns"><button class="p">Hozzáadás</button></div></form>`;
+}
+const eatAmount=(i,v)=>num(v)*(eatBox&&i.pack?i.pack:1);
+function addEaten(f){
+  const i=eatId&&get("ings",eatId);
+  if(!i)return;
+  const q=eatAmount(i,f.elements.q.value);
+  if(!(q>0))return alert("Írd be, mennyit ettél.");
+  log.push({id:uid(),who,day:today(),name:i.name,g:q,kcal:kcalOf(i,q),ing:i.id,amt:amountText(i,q)});store(LKEY,log);
+  showEat=false;eatId=null;render();toast(i.name+" hozzáadva");
+}
+document.addEventListener("input",e=>{
+  if(e.target.id==="eatQty"){const i=get("ings",eatId);$("#eatKcal").textContent=kc(kcalOf(i,eatAmount(i,e.target.value)))}
+  else if(e.target.id==="eatSearch"){const q=e.target.value.toLowerCase().trim();document.querySelectorAll("#eatForm [data-find]").forEach((r,n)=>r.hidden=q?!r.dataset.find.includes(q):n>=6)}
+});
+document.addEventListener("change",e=>{if(e.target.id==="eatUnit"){eatBox=!!e.target.value;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)}});
 function todayHtml(){
   const goal=goals[who]||0;
   const t=log.filter(x=>x.day===today()&&whoOf(x)===who), eaten=eatenOf(t), bonus=bonusOf(t), limit=goal?goal+bonus:0, round=n=>Math.round(n).toLocaleString("hu-HU");
@@ -294,8 +329,8 @@ function todayHtml(){
   <div class="dayrow"><div><b>${round(eaten)}</b><span class="mut">elfogyasztva</span></div>
   <div class="ring">${ring}<div class="mid"><b>${goal?round(Math.abs(left)):"–"}</b><span class="mut">${!goal?"nincs keret":over?"kcal túllépés":"kcal fér még"}</span></div></div>
   <div><b>${goal?round(limit):"–"}</b><span class="mut">napi keret</span>${bonus?`<span class="burn">🏃 +${round(bonus)}</span>`:""}</div></div>
-  <div class="links"><button class="small" data-act="toggleMove">${showMove?"Mégse":"🏃 Mozgás"}</button>${goal?"":`<button class="small" data-go="save">Keret megadása a Beállításban</button>`}${t.length?`<button class="small" data-act="toggleLog">${showLog?"▲ Bezárás":"▼ Részletek ("+t.length+")"}</button>`:""}</div>
-  ${moveForm()}${(showLog?t:[]).map(x=>logRow(x,true)).join("")}</div>`+routineButtons();
+  <div class="links"><button class="small" data-act="toggleEat">${showEat?"Mégse":"🍴 Ettem valamit"}</button><button class="small" data-act="toggleMove">${showMove?"Mégse":"🏃 Mozgás"}</button>${goal?"":`<button class="small" data-go="save">Keret megadása a Beállításban</button>`}${t.length?`<button class="small" data-act="toggleLog">${showLog?"▲ Bezárás":"▼ Részletek ("+t.length+")"}</button>`:""}</div>
+  ${eatForm()}${moveForm()}${(showLog?t:[]).map(x=>logRow(x,true)).join("")}</div>`+routineButtons();
 }
 function weighHtml(s){
   const opts=list("pots").map(p=>`<option value="${p.id}" ${s.pot===p.id?"selected":""}>${esc(p.name)} (${fmt(p.g)} g)</option>`).join("");
@@ -457,7 +492,7 @@ function numbers(){
   if($("#total")){const t=totalOf(draft.items);$("#total").textContent=kc(t);if($("#res"))$("#res").innerHTML=weighResult(draft,t)}
   if($("#ttotal")){const t=totalOf(temp.items);$("#ttotal").textContent=kc(t);$("#res").innerHTML=weighResult(temp,t)}
 }
-function go(t){editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;showLog=showMove=false;query="";render();$("#view").scrollTo(0,0)}
+function go(t){editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;showLog=showMove=showEat=false;eatId=null;query="";render();$("#view").scrollTo(0,0)}
 function openIt(id){
   cooking=false;
   if(openMeal===id){openMeal=temp=null}else{openMeal=id;temp={items:asText(get("meals",id).items),pot:"",weight:"",portion:""}}
@@ -499,11 +534,14 @@ const acts={
     const out=$("#take-"+d.id);out.innerHTML=`✅ Beírva: ${fmt(g)} g = <b>${kc(kcal)}</b>`;out.scrollIntoView({block:"center"});toast("Beírva a mai napodhoz");
   },
 
-  toggleMove(){showMove=!showMove;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
+  toggleEat(){showEat=!showEat;showMove=false;eatId=null;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
+  eatPick(d){eatId=d.id;eatBox=!!get("ings",d.id).pack;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
+  eatBack(){eatId=null;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
+  toggleMove(){showEat=false;showMove=!showMove;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
   moveAgain(d){const x=log.find(y=>y.id===d.id);addMove(x.name,x.kcal)},
   toggleLog(){showLog=!showLog;render()},
   unlog(d){if(!confirm("Törlöd ezt a bejegyzést?"))return;log=log.filter(x=>x.id!==d.id);store(LKEY,log);render()},
-  person(d){who=d.name;showLog=false;showMove=false;store("kaloria-szemely",who);render()},
+  person(d){who=d.name;showLog=false;showMove=showEat=false;eatId=null;store("kaloria-szemely",who);render()},
   delMeas(d){if(!confirm("Törlöd ezt a mérést?"))return;meas=meas.filter(x=>x.id!==d.id);store("kaloria-meresek",meas);render()},
   tap(d){
     const r=routines.find(x=>x.id===d.id), n=log.filter(x=>x.r===r.id&&x.day===today()&&whoOf(x)===who).length;
@@ -616,6 +654,7 @@ document.addEventListener("change",e=>{
 document.addEventListener("submit",e=>{
   e.preventDefault();
   if(e.target.id==="loginForm")return login(e.target);
+  if(e.target.id==="eatForm")return addEaten(e.target);
   if(e.target.id==="moveForm"){
     const el=e.target.elements, kcal=Math.round(num(el.kcal.value));
     if(!kcal||kcal<0)return alert("Írd be, hány kcal-t égettél el.");
