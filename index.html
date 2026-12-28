@@ -43,6 +43,8 @@ button.small{min-height:36px;padding:6px 14px;font-size:13px;margin-top:8px}
 .row>.small.d{flex:none;width:36px;padding:0}
 .qty{width:80px;flex:none;text-align:right;font-weight:700}
 .unit{width:52px;flex:none;font-size:13px;color:var(--mut)}
+.qty:has(+ .usel){width:60px}
+.row select.usel{width:auto;flex:none;padding-left:8px;padding-right:4px;font-size:14px}
 .row.item{min-height:68px}
 input[type=checkbox]{appearance:none;-webkit-appearance:none;flex:none;width:36px;min-height:36px;height:36px;margin:0;padding:0;border:0;border-radius:50%;background:var(--soft);display:grid;place-items:center;cursor:pointer}
 input[type=checkbox]::after{content:"+";font-size:22px;font-weight:600;line-height:1;color:var(--ink)}
@@ -224,7 +226,18 @@ const list=coll=>Object.values(db[coll]).filter(x=>!x.del).sort((a,b)=>a.name.lo
 const get=(coll,id)=>{const x=db[coll][id];return x&&!x.del?x:null};
 
 const unitOf=i=>i.type==="unit"?i.unit:i.type==="ml"?"ml":"g";
-const perText=i=>fmt(i.kcal)+" kcal / "+(i.type==="unit"?"1 "+i.unit:"100 "+unitOf(i));
+const perText=i=>fmt(i.kcal)+" kcal / "+(i.type==="unit"?"1 "+i.unit:"100 "+unitOf(i))+(i.pack?` · 1 doboz (${fmt(i.pack)} ${unitOf(i)}) = ${fmt(Math.round(kcalOf(i,i.pack)))} kcal`:"");
+/* Dobozos alapanyag: a mennyiség mindig grammban (ml-ben) tárolódik, a doboz csak a beírás és a kiírás módja. */
+const amountText=(i,q)=>i.pack&&(q/i.pack*4)%1===0?`${fmt(q/i.pack)} doboz (${fmt(q)} ${unitOf(i)})`:`${fmt(q)} ${unitOf(i)}`;
+function qtyCells(i,s,attr){
+  const q=s.items[i.id];
+  if(!i.pack)return `<input class="qty" ${attr}="${i.id}" inputmode="decimal" value="${esc(q)}" aria-label="${esc(i.name)} mennyiség"><div class="unit">${esc(unitOf(i))}</div>`;
+  s.box||={};s.box[i.id]??=num(q)>0&&num(q)%i.pack===0;
+  const on=s.box[i.id], shown=on&&num(q)?String(Math.round(num(q)/i.pack*100)/100).replace(".",","):q;
+  return `<input class="qty" ${attr}="${i.id}" inputmode="decimal" value="${esc(shown)}" aria-label="${esc(i.name)} mennyiség"><select class="usel" data-usel="${i.id}" aria-label="${esc(i.name)} egység"><option value="">${unitOf(i)}</option><option value="1" ${on?"selected":""}>doboz</option></select>`;
+}
+/* A beírt szám átváltása tárolt mennyiségre. */
+function typed(s,id,v){const i=get("ings",id);return i&&i.pack&&s.box?.[id]?(v.trim()?String(num(v)*i.pack):""):v}
 const kcalOf=(i,q)=>i.type==="unit"?i.kcal*q:i.kcal*q/100;
 const totalOf=items=>Object.entries(items).reduce((s,[id,q])=>{const i=get("ings",id);return i?s+kcalOf(i,num(q)):s},0);
 
@@ -232,7 +245,7 @@ const totalOf=items=>Object.entries(items).reduce((s,[id,q])=>{const i=get("ings
 /* Minden főzés külön adag (batch) marad, amíg ki nem törlik. A régi "last" mezőt is olvassuk. */
 const batchesOf=m=>m.batches||(m.last&&m.last.net?[{id:"regi",date:m.last.date,kcal:m.last.kcal,net:m.last.net}]:[]);
 function withBatches(m,batches){const x={...m,batches};delete x.last;return x}
-const whatText=items=>Object.entries(items).map(([id,q])=>{const i=get("ings",id);return i?`${i.name} ${fmt(num(q))} ${unitOf(i)}`:""}).filter(Boolean).join(", ");
+const whatText=items=>Object.entries(items).map(([id,q])=>{const i=get("ings",id);return i?`${i.name} ${amountText(i,num(q))}`:""}).filter(Boolean).join(", ");
 function newBatch(items,net){return {id:uid(),date:new Date().toLocaleString("hu-HU",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}),kcal:totalOf(items),net,what:whatText(items)}}
 function takeHtml(m){
   const all=batchesOf(m);
@@ -327,17 +340,17 @@ function calendarView(){
 function shiftMonth(step){const [y,m]=calMonth.split("-").map(Number);calMonth=new Date(y,m-1+step,1).toLocaleDateString("sv").slice(0,7);calDay="";render()}
 
 /* ---- nézetek ---- */
-function itemRow(i,q,checked,color){
+function itemRow(i,checked,color){
   return `<div class="row item" style="--c:${color}" data-name="${esc(i.name.toLowerCase())}">
   <input type="checkbox" data-check="${i.id}" ${checked?"checked":""} aria-label="${esc(i.name)}">
   <div class="grow">${esc(i.name)}<div class="mut">${perText(i)}</div></div>
-  ${checked?`<input class="qty" data-qty="${i.id}" inputmode="decimal" value="${esc(q)}" aria-label="${esc(i.name)} mennyiség"><div class="unit">${esc(unitOf(i))}</div>`:""}
+  ${checked?qtyCells(i,draft,"data-qty"):""}
   </div>`;
 }
 
 /* Külön képernyő az újrafőzéshez, hogy a kivétellel ne keveredjen. */
 function cookView(m){
-  const rows=Object.entries(temp.items).map(([id,q])=>{const i=get("ings",id);return i?`<div class="row"><div class="grow">${esc(i.name)}</div><input class="qty" data-tqty="${id}" inputmode="decimal" value="${esc(q)}" aria-label="${esc(i.name)} mennyiség"><div class="unit">${esc(unitOf(i))}</div></div>`:""}).join("");
+  const rows=Object.entries(temp.items).map(([id,q])=>{const i=get("ings",id);return i?`<div class="row"><div class="grow">${esc(i.name)}</div>${qtyCells(i,temp,"data-tqty")}</div>`:""}).join("");
   return `<button data-act="back">← Vissza</button><h1>${esc(m.name)}: újrafőzés</h1>
   <div class="card"><h2>Mennyi ment bele most?</h2><div class="mut">A recept nem változik, az átírás csak erre a főzésre szól.</div>${rows}
   <div class="row"><div class="grow"><b>Összesen</b></div><b id="ttotal"></b></div></div>
@@ -354,7 +367,7 @@ calc(){
   if(!all.length)return `<h1>Főzés</h1><div class="card">Még nincs alapanyag. Előbb vedd fel őket az <b>Alapanyag</b> fülön.<div class="btns"><button class="p" data-go="ings">Alapanyag felvétele</button></div></div>`;
   return `<div class="total"><span>Összesen</span><b id="total"></b></div>
   <div class="card"><input id="search" placeholder="Keresés…" value="${esc(query)}">
-  <div id="rows">${all.map((i,n)=>itemRow(i,draft.items[i.id],i.id in draft.items,colorOf(n))).join("")}</div></div>
+  <div id="rows">${all.map((i,n)=>itemRow(i,i.id in draft.items,colorOf(n))).join("")}</div></div>
   <div class="card"><h2>Kész kaja lemérése</h2>${weighHtml(draft)}</div>
   <div class="card"><h2>${draft.id?"Kaja módosítása":"Mentés kajaként"}</h2>
   <input id="mname" placeholder="Kaja neve" value="${esc(draft.name)}">
@@ -373,7 +386,7 @@ meals(){
     <div class="kcal">${kc(totalOf(m.items))}</div><span class="chev" aria-hidden="true">${open?"−":"+"}</span></div>`;
     if(open){
       h+=`<div class="box take"><h2>Kiveszek belőle</h2>${takeHtml(m)}</div>
-      <div class="box need"><h2>Miből mennyi kell</h2>${Object.entries(m.items).map(([id,q])=>{const i=get("ings",id);return i?`<div class="row"><div class="grow">${esc(i.name)}</div><b>${fmt(q)} ${esc(unitOf(i))}</b></div>`:""}).join("")}</div>
+      <div class="box need"><h2>Miből mennyi kell</h2>${Object.entries(m.items).map(([id,q])=>{const i=get("ings",id);return i?`<div class="row"><div class="grow">${esc(i.name)}</div><b>${esc(amountText(i,q))}</b></div>`:""}).join("")}</div>
       <div class="btns"><button class="p" data-act="cook">Újra megfőztem</button></div>
       <div class="btns"><button data-act="edit">Recept szerkesztése</button><button class="d" data-act="delMeal">Törlés</button></div>`;
     }
@@ -389,6 +402,7 @@ ings(){
   <option value="g" ${type==="g"?"selected":""}>100 g</option><option value="ml" ${type==="ml"?"selected":""}>100 ml</option><option value="unit" ${type==="unit"?"selected":""}>1 darab / doboz / kanál…</option></select>
   <div id="unitBox" ${type==="unit"?"":"hidden"}><label class="f">Egység</label><select name="unit">${units.map(u=>`<option ${e&&e.unit===u?"selected":""}>${esc(u)}</option>`).join("")}</select></div>
   <label class="f">Kalória (kcal)</label><input name="kcal" inputmode="decimal" required value="${e?esc(String(e.kcal).replace(".",",")):""}">
+  <div id="packBox" ${type==="unit"?"hidden":""}><label class="f">Dobozos? 1 doboz hány g / ml (nem kötelező)</label><input name="pack" inputmode="decimal" placeholder="pl. 120" value="${e&&e.pack?esc(String(e.pack).replace(".",",")):""}"></div>
   <div class="btns"><button class="p">${e?"Mentés":"Hozzáadás"}</button>${e?`<button type="button" data-act="cancel">Mégse</button><button type="button" class="d" data-act="delIng">Törlés</button>`:""}</div></form>
   <div class="card">${list("ings").map((i,n)=>`<div class="row item tap" style="--c:${colorOf(n)}" data-ing="${i.id}"><div class="grow">${esc(i.name)}<div class="mut">${perText(i)}</div></div><div class="mut">✏️</div></div>`).join("")||"Még üres a lista."}</div>`;
 },
@@ -538,7 +552,7 @@ const acts={
 /* A betöltött fájlból csak a helyes szerkezetű tételeket vesszük át; egyezésnél a frissebb nyer. */
 const okId=id=>/^[a-z0-9]+$/.test(id);
 const valid={
-  ings:x=>typeof x.name==="string"&&["g","ml","unit"].includes(x.type)&&Number.isFinite(x.kcal)&&(x.type!=="unit"||typeof x.unit==="string"),
+  ings:x=>typeof x.name==="string"&&["g","ml","unit"].includes(x.type)&&Number.isFinite(x.kcal)&&(x.type!=="unit"||typeof x.unit==="string")&&(x.pack===undefined||(Number.isFinite(x.pack)&&x.pack>0)),
   meals:x=>typeof x.name==="string"&&x.items&&Object.entries(x.items).every(([k,v])=>okId(k)&&Number.isFinite(v))&&(!x.last||Number.isFinite(x.last.kcal))&&(!x.batches||(Array.isArray(x.batches)&&x.batches.every(b=>b&&okId(b.id)&&Number.isFinite(b.kcal)&&Number.isFinite(b.net)&&b.net>0))),
   pots:x=>typeof x.name==="string"&&Number.isFinite(x.g)
 };
@@ -575,20 +589,24 @@ document.addEventListener("input",e=>{
   if(t.id==="search"){query=t.value;filter()}
   else if(t.id==="mname"){draft.name=t.value;saveDraft()}
   else if(d.take){const b=batchesOf(get("meals",openMeal)).find(x=>x.id===d.take), g=num(t.value);$("#take-"+b.id).innerHTML=!g?"":g>b.net?`<div class="warn">Ez több, mint az egész adag (${fmt(b.net)} g).</div>`:`${fmt(g)} g = <b>${kc(b.kcal/b.net*g)}</b>`}
-  else if(d.qty){draft.items[d.qty]=t.value;saveDraft();numbers()}
-  else if(d.tqty){temp.items[d.tqty]=t.value;numbers()}
+  else if(d.qty){draft.items[d.qty]=typed(draft,d.qty,t.value);saveDraft();numbers()}
+  else if(d.tqty){temp.items[d.tqty]=typed(temp,d.tqty,t.value);numbers()}
   else if(d.w){const s=tab==="calc"?draft:temp;s[d.w]=t.value;if(tab==="calc")saveDraft();numbers()}
 });
 document.addEventListener("change",e=>{
   const t=e.target;
   if(t.dataset.check){
     const i=get("ings",t.dataset.check);
-    if(t.checked)draft.items[i.id]=i.type==="unit"?"1":"100";else delete draft.items[i.id];
+    draft.box||={};delete draft.box[i.id];
+    if(t.checked){draft.items[i.id]=i.type==="unit"?"1":String(i.pack||100);if(i.pack)draft.box[i.id]=true}else delete draft.items[i.id];
     saveDraft();
     const row=t.closest(".row");
-    row.outerHTML=itemRow(i,draft.items[i.id],t.checked,row.style.getPropertyValue("--c"));
+    row.outerHTML=itemRow(i,t.checked,row.style.getPropertyValue("--c"));
     filter();numbers();
-  }else if(t.name==="type")$("#unitBox").hidden=t.value!=="unit";
+  }else if(t.dataset.usel){
+    const s=tab==="calc"?draft:temp;s.box[t.dataset.usel]=!!t.value;if(tab==="calc")saveDraft();
+    const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y);
+  }else if(t.name==="type"){$("#unitBox").hidden=t.value!=="unit";$("#packBox").hidden=t.value==="unit"}
   else if(t.id==="import"&&t.files[0])t.files[0].text().then(s=>{
     const n=merge(JSON.parse(s));alert(n+" tétel betöltve.");render();
   }).catch(()=>alert("Ez nem jó mentésfájl."));
@@ -628,7 +646,7 @@ document.addEventListener("submit",e=>{
   if(!amount&&!(isIng&&/^0([.,]0*)?$/.test(v("kcal"))))return alert("Számot adj meg.");
   if(list(coll).some(x=>x.id!==cur&&x.name.toLowerCase()===name.toLowerCase()))return alert("Már van ilyen nevű.");
   const obj={id:cur||uid(),name};
-  if(isIng){obj.type=v("type");obj.kcal=amount;if(obj.type==="unit")obj.unit=v("unit")}else obj.g=amount;
+  if(isIng){obj.type=v("type");obj.kcal=amount;if(obj.type==="unit")obj.unit=v("unit");else if(num(v("pack"))>0)obj.pack=num(v("pack"))}else obj.g=amount;
   put(coll,obj);editIng=editPot=null;render();toast(name+(cur?" módosítva":" hozzáadva"));
 });
 render();
