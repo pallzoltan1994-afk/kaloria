@@ -47,6 +47,12 @@ button.small{min-height:36px;padding:6px 14px;font-size:13px;margin-top:8px}
 #eatForm .row[hidden]{display:none}
 #eatForm .row .qty{width:110px}
 #eatForm .row select.usel{margin-left:0}
+.chart{display:block;width:100%;height:auto;margin-top:8px}
+.chart polyline{fill:none;stroke:var(--acc);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.chart .gl{stroke:var(--soft);stroke-width:1}
+.chart text{fill:var(--mut);font-size:11px}
+.chart .dot{fill:var(--acc);stroke:var(--card);stroke-width:2}
+.chart .hit{fill:transparent}
 .gline{display:flex;justify-content:space-between;gap:8px;line-height:1.6}
 .gopen{padding-left:14px;border-left:3px solid var(--soft)}
 .row.pack{flex-wrap:wrap;row-gap:8px}
@@ -212,6 +218,21 @@ function routineSettings(){
   <div class="btns"><button class="p">${e?"Módosítás mentése":"Rutin hozzáadása"}</button>${e?`<button type="button" data-act="cancelRoutine">Mégse</button>`:""}</div></form>`;
 }
 const MEASURES=[["kg","Súly","kg"],["kar","Kar","cm"],["mell","Mell","cm"],["derek","Derék","cm"],["has","Has","cm"],["csipo","Csípő","cm"],["comb","Comb","cm"]];
+/* Súly alakulása: egy vonal, a pontokra koppintva kiírja a napot és a súlyt. A számok a Naplóban is megvannak. */
+let chartDay=null;
+function weightChart(){
+  const pts=meas.filter(x=>x.who===who&&x.v.kg).sort((a,b)=>a.day.localeCompare(b.day));
+  if(pts.length<2)return pts.length?`<div class="card"><h2>Súly alakulása</h2><div class="mut">Még egy mérés kell, és megjelenik a grafikon.</div></div>`:"";
+  const W=320,H=150,L=34,R=14,T=20,B=22, time=x=>Date.parse(x.day+"T12:00"), kgs=pts.map(x=>x.v.kg);
+  const t0=time(pts[0]), t1=time(pts[pts.length-1]), lo=Math.floor(Math.min(...kgs)-.5), hi=Math.ceil(Math.max(...kgs)+.5);
+  const X=x=>L+(t1>t0?(time(x)-t0)/(t1-t0):0)*(W-L-R), Y=v=>T+(hi-v)/(hi-lo)*(H-T-B);
+  const day=x=>new Date(time(x)).toLocaleDateString("hu-HU",{month:"short",day:"numeric"});
+  const sel=pts.find(x=>x.day===chartDay)||pts[pts.length-1], diff=Math.round((kgs[kgs.length-1]-kgs[0])*10)/10;
+  const grid=[hi,(hi+lo)/2,lo].map(v=>`<line class="gl" x1="${L}" x2="${W-R}" y1="${Y(v)}" y2="${Y(v)}"/><text x="${L-6}" y="${Y(v)+4}" text-anchor="end">${fmt(v)}</text>`).join("");
+  const dots=pts.map(x=>`<g data-act="chartPoint" data-day="${x.day}"><circle class="hit" cx="${X(x)}" cy="${Y(x.v.kg)}" r="14"/><circle class="dot ${x===sel?"sel":""}" cx="${X(x)}" cy="${Y(x.v.kg)}" r="${x===sel?6:4}"/></g>`).join("");
+  return `<div class="card"><h2>${who} súlya</h2><div class="mut">${esc(day(sel))}: <b>${fmt(sel.v.kg)} kg</b> · az első mérés óta ${diff>0?"+":""}${fmt(diff)} kg</div>
+  <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Súly alakulása">${grid}<polyline points="${pts.map(x=>X(x)+","+Y(x.v.kg)).join(" ")}"/>${dots}<text x="${L}" y="${H-4}">${esc(day(pts[0]))}</text><text x="${W-R}" y="${H-4}" text-anchor="end">${esc(day(pts[pts.length-1]))}</text></svg></div>`;
+}
 function measHtml(){
   const mine=meas.filter(x=>x.who===who).sort((a,b)=>b.day.localeCompare(a.day));
   const form=`<form class="card" id="measForm"><h2>${who} méretei</h2><div class="mut">Amit nem mértél, hagyd üresen.</div>
@@ -222,7 +243,7 @@ function measHtml(){
     const prev=mine.slice(i+1).find(y=>y.v[k]), d=prev?Math.round((x.v[k]-prev.v[k])*10)/10:0;
     return `${n}: <b>${fmt(x.v[k])} ${un}</b>${d?` <span class="mut">(${d>0?"+":""}${fmt(d)})</span>`:""}`;
   }).join(" · ")}</div></div><button class="small d" data-act="delMeas" data-id="${x.id}" aria-label="Mérés törlése">✕</button></div>`).join("");
-  return form+`<div class="card"><h2>Napló</h2>${hist||"Még nincs mérés."}</div>`;
+  return weightChart()+form+`<div class="card"><h2>Napló</h2>${hist||"Még nincs mérés."}</div>`;
 }
 let tab="calc",openMeal=null, temp=null, editIng=null, editPot=null, query="", cooking=false;
 
@@ -311,6 +332,8 @@ let showEat=false, eatId=null, eatBox=false;
 let quickText="", quickChoice={};
 const NUMWORDS={egy:1,ket:2,ketto:2,harom:3,negy:4,ot:5,fel:0.5};
 const UNITWORDS="dkg|kg|gramm|gr|g|ml|dl|l|darab|db|dobozzal|doboz|zacskoval|zacsko|csomag";
+/* Vessző nélkül is: új tétel kezdődik, ha szó után szám jön, majd (egység és) név. "80 kcal" és a végén álló "45 g" nem új tétel. */
+const NEXTITEM=new RegExp("([a-záéíóöőúüű)\\d])\\s+(?=\\d+(?:[.\\-\u0001]\\d+)?\\s*(?:(?:"+UNITWORDS+")(?![a-záéíóöőúüű])\\.?\\s*)?(?!(?:"+UNITWORDS+"|kcal|kal)(?![a-záéíóöőúüű]))[a-záéíóöőúüű])","gi");
 function splitPart(part){
   let t=plain(part).replace(/^(egy|ket|ketto|harom|negy|ot|fel)\s+/,(m,w)=>NUMWORDS[w]+" ");
   let m=t.match(new RegExp("^(\\d+(?:\\.\\d+)?)\\s*(?:("+UNITWORDS+")(?![a-z]))?\\.?\\s*(.*)$"));
@@ -336,7 +359,7 @@ function amountOf(i,n,unit){
   return {err:"írd oda, hány "+unitOf(i)};
 }
 function quickItems(){
-  const parts=quickText.replace(/(\d),(\d)/g,"$1.$2").replace(/(\d)\+(?=\d)/g,"$1\u0001").split(/[,;\n+]|\s+(?:és|es)\s+/i).map(x=>x.replace(/\u0001/g,"+")).map(x=>x.trim()).filter(Boolean);
+  const parts=quickText.replace(/(\d),(\d)/g,"$1.$2").replace(/(\d)\+(?=\d)/g,"$1\u0001").replace(NEXTITEM,"$1, ").split(/[,;\n+]|\s+(?:és|es)\s+/i).map(x=>x.replace(/\u0001/g,"+")).map(x=>x.trim()).filter(Boolean);
   return parts.map((text,k)=>{
     /* "3+1 kávé 80 kcal": egyszeri tétel, nem kell hozzá alapanyag. */
     const free=text.match(/^(.*?)\s*(\d+(?:\.\d+)?)\s*(?:kcal|kal)\.?$/i);
@@ -347,6 +370,26 @@ function quickItems(){
     return {text,k,i,found,...a,...(a.q>0?{kcal:kcalOf(i,a.q)}:{err:a.err||"írd be a mennyiséget"})};
   });
 }
+/* Javaslatok a most gépelt névre ("kol" -> Házi kolbász, "bab" -> Vörös bab, Fekete bab). Koppintásra beírja a teljes nevet. */
+function typing(){
+  const tail=quickText.match(/[a-záéíóöőúüű]+(?: +[a-záéíóöőúüű]+)*$/i);
+  if(!tail)return null;
+  const re=/[a-záéíóöőúüű]+/gi;
+  let m;
+  while((m=re.exec(tail[0]))){
+    const rest=tail[0].slice(m.index);
+    if(rest.length<2||new RegExp("^(?:"+UNITWORDS+"|es|és|kcal|kal)$","i").test(m[0]))continue;
+    const found=findIngs(rest);
+    if(found.length)return {start:tail.index+m.index,text:rest,found};
+  }
+  return null;
+}
+function sugHtml(){
+  const t=typing();
+  if(!t||t.found.some(i=>plain(i.name)===plain(t.text)))return "";
+  return t.found.slice(0,6).map(i=>`<button type="button" class="small" data-act="sugPick" data-id="${i.id}">${esc(i.name)}</button>`).join("");
+}
+document.addEventListener("mousedown",e=>{if(e.target.closest("#quickSug"))e.preventDefault()});
 function quickHtml(){
   const items=quickItems();
   if(!items.length)return "";
@@ -363,7 +406,7 @@ function addQuick(){
   store(LKEY,log);
   quickText="";quickChoice={};showEat=false;render();toast(items.length+" tétel hozzáadva");
 }
-document.addEventListener("input",e=>{if(e.target.id==="quickText"){quickText=e.target.value;quickChoice={};$("#quickOut").innerHTML=quickHtml()}});
+document.addEventListener("input",e=>{if(e.target.id==="quickText"){quickText=e.target.value;quickChoice={};$("#quickSug").innerHTML=sugHtml();$("#quickOut").innerHTML=quickHtml()}});
 document.addEventListener("change",e=>{const k=e.target.dataset.quick;if(k!==undefined){quickChoice[k]=e.target.value;$("#quickOut").innerHTML=quickHtml()}});
 function eatForm(){
   if(!showEat)return "";
@@ -371,7 +414,7 @@ function eatForm(){
   if(!i){
     const uses={};log.forEach(x=>{if(x.ing&&whoOf(x)===who)uses[x.ing]=(uses[x.ing]||0)+1});
     const all=list("ings").sort((a,b)=>(uses[b.id]||0)-(uses[a.id]||0));
-    return `<form id="eatForm" class="box">${all.length?`<label class="f">Gyorsbeírás</label><input id="quickText" autocomplete="off" placeholder="3 tojás, 45 g kolbász" value="${esc(quickText)}"><div class="mut">Ami nincs a listában, ahhoz írd oda a kalóriát: 3+1 kávé 80 kcal</div><div id="quickOut">${quickHtml()}</div><label class="f">Vagy válassz egyet</label><input id="eatSearch" placeholder="Keresés…">${all.map((x,n)=>`<div class="row item tap" style="--c:${colorOf(n)}" data-act="eatPick" data-id="${x.id}" data-find="${esc(x.name.toLowerCase())}" ${n>=6?"hidden":""}><div class="grow">${esc(x.name)}<div class="mut">${perText(x)}</div></div></div>`).join("")}${all.length>6?`<div class="mut">A többit a keresővel találod meg.</div>`:""}`:`<div class="mut">Előbb vegyél fel alapanyagot az Alapanyag fülön.</div>`}</form>`;
+    return `<form id="eatForm" class="box">${all.length?`<label class="f">Gyorsbeírás</label><input id="quickText" autocomplete="off" placeholder="3 tojás, 45 g kolbász" value="${esc(quickText)}"><div class="mut">Ami nincs a listában, ahhoz írd oda a kalóriát: 3+1 kávé 80 kcal</div><div class="links" id="quickSug">${sugHtml()}</div><div id="quickOut">${quickHtml()}</div><label class="f">Vagy válassz egyet</label><input id="eatSearch" placeholder="Keresés…">${all.map((x,n)=>`<div class="row item tap" style="--c:${colorOf(n)}" data-act="eatPick" data-id="${x.id}" data-find="${esc(x.name.toLowerCase())}" ${n>=6?"hidden":""}><div class="grow">${esc(x.name)}<div class="mut">${perText(x)}</div></div></div>`).join("")}${all.length>6?`<div class="mut">A többit a keresővel találod meg.</div>`:""}`:`<div class="mut">Előbb vegyél fel alapanyagot az Alapanyag fülön.</div>`}</form>`;
   }
   const start=eatBox||i.type==="unit"?1:100;
   return `<form id="eatForm" class="box"><div class="links"><button type="button" class="small" data-act="eatBack">← Másik</button></div>
@@ -617,6 +660,19 @@ const acts={
   toggleMove(){showEat=false;showMove=!showMove;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
   moveAgain(d){const x=log.find(y=>y.id===d.id);addMove(x.name,x.kcal)},
   toggleLog(){showLog=!showLog;render()},
+  sugPick(d){
+    const t=typing(), i=get("ings",d.id);
+    if(!t||!i)return;
+    /* Ha az előtte lévő tétel már kész (név és mennyiség is megvan, vagy csak név), vesszőt teszünk közé. */
+    let before=quickText.slice(0,t.start);
+    const seg=before.split(/[;\n+]|,(?!\d)|\s(?:és|es)\s/i).pop().trim();
+    const hasName=(seg.match(/[a-záéíóöőúüű]+/gi)||[]).some(w=>!new RegExp("^(?:"+UNITWORDS+")$","i").test(w));
+    const nextQty=/^\d.*[a-záéíóöőúüű)].*\s\d[\d.,]*\s*(?:dkg|kg|g|ml|dl|l|db|doboz)?$/i.test(seg);
+    if(hasName&&!nextQty)before=before.trimEnd()+", ";
+    quickText=before+i.name+" ";quickChoice={};
+    const el=$("#quickText");el.value=quickText;$("#quickSug").innerHTML="";$("#quickOut").innerHTML=quickHtml();el.focus();
+  },
+  chartPoint(d){chartDay=d.day;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
   toggleGrp(d){openGrp=openGrp===d.id?null:d.id;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
   delGrp(d){if(!confirm("Törlöd az egészet, amit együtt írtál be?"))return;log=log.filter(x=>x.grp!==d.id);store(LKEY,log);const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
   unlog(d){if(!confirm("Törlöd ezt a bejegyzést?"))return;log=log.filter(x=>x.id!==d.id);store(LKEY,log);render()},
