@@ -418,7 +418,8 @@ const quickRow=x=>`<div class="row"><div class="grow">${x.found&&x.found.length>
 function quickHtml(){
   const items=quickItems(), t=typedRows();
   if(!items.length&&!t)return "";
-  const rows=(t?items.slice(0,-1):items).map(quickRow).join("")+(t?t.html:"");
+  /* Fordított sorrend: amit éppen írsz, az van legfelül, hogy a billentyűzet fölött látszódjon. */
+  const rows=(t?t.html:"")+(t?items.slice(0,-1):items.slice()).reverse().map(quickRow).join("");
   if(t&&!t.sure)return rows;
   return rows+`<div class="row"><div class="grow"><b>Összesen</b></div><b>${kc(items.reduce((s,x)=>s+(x.err?0:x.kcal),0))}</b></div><div class="btns"><button class="p">Hozzáadás</button></div>`;
 }
