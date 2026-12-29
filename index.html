@@ -319,8 +319,11 @@ function amountOf(i,n,unit){
   return {err:"írd oda, hány "+unitOf(i)};
 }
 function quickItems(){
-  const parts=quickText.replace(/(\d),(\d)/g,"$1.$2").split(/[,;\n+]|\s+(?:és|es)\s+/i).map(x=>x.trim()).filter(Boolean);
+  const parts=quickText.replace(/(\d),(\d)/g,"$1.$2").replace(/(\d)\+(?=\d)/g,"$1\u0001").split(/[,;\n+]|\s+(?:és|es)\s+/i).map(x=>x.replace(/\u0001/g,"+")).map(x=>x.trim()).filter(Boolean);
   return parts.map((text,k)=>{
+    /* "3+1 kávé 80 kcal": egyszeri tétel, nem kell hozzá alapanyag. */
+    const free=text.match(/^(.*?)\s*(\d+(?:\.\d+)?)\s*(?:kcal|kal)\.?$/i);
+    if(free)return {text,k,name:free[1].trim()||"Egyéb",...(+free[2]>0?{kcal:+free[2]}:{err:"írd be a kalóriát"})};
     const p=splitPart(text), found=findIngs(p.name);
     if(!found.length)return {text,k,err:"nincs ilyen alapanyag"};
     const i=found.find(x=>x.id===quickChoice[k])||found[0], a=amountOf(i,p.n,p.unit);
@@ -330,14 +333,14 @@ function quickItems(){
 function quickHtml(){
   const items=quickItems();
   if(!items.length)return "";
-  const rows=items.map(x=>`<div class="row"><div class="grow">${x.found&&x.found.length>1?`<select data-quick="${x.k}" aria-label="Melyik?">${x.found.map(i=>`<option value="${i.id}" ${i.id===x.i.id?"selected":""}>${esc(i.name)}</option>`).join("")}</select>`:esc(x.i?x.i.name:x.text)}${x.err?`<div class="warn">${esc(x.err)}</div>`:`<div class="mut">${esc(amountText(x.i,x.q))}</div>`}</div>${x.err?"":`<b>${kc(x.kcal)}</b>`}</div>`).join("");
+  const rows=items.map(x=>`<div class="row"><div class="grow">${x.found&&x.found.length>1?`<select data-quick="${x.k}" aria-label="Melyik?">${x.found.map(i=>`<option value="${i.id}" ${i.id===x.i.id?"selected":""}>${esc(i.name)}</option>`).join("")}</select>`:esc(x.i?x.i.name:x.name||x.text)}${x.err?`<div class="warn">${esc(x.err)}</div>`:`<div class="mut">${x.i?esc(amountText(x.i,x.q)):"kézzel beírva"}</div>`}</div>${x.err?"":`<b>${kc(x.kcal)}</b>`}</div>`).join("");
   return rows+`<div class="row"><div class="grow"><b>Összesen</b></div><b>${kc(items.reduce((s,x)=>s+(x.err?0:x.kcal),0))}</b></div><div class="btns"><button class="p">Hozzáadás</button></div>`;
 }
 function addQuick(){
   const items=quickItems();
   if(!items.length)return;
   if(items.some(x=>x.err))return alert("Javítsd a pirossal jelölt tételt.");
-  items.forEach(x=>log.push({id:uid(),who,day:today(),name:x.i.name,g:x.q,kcal:x.kcal,ing:x.i.id,amt:amountText(x.i,x.q)}));store(LKEY,log);
+  items.forEach(x=>log.push(x.i?{id:uid(),who,day:today(),name:x.i.name,g:x.q,kcal:x.kcal,ing:x.i.id,amt:amountText(x.i,x.q)}:{id:uid(),who,day:today(),name:x.name,g:0,kcal:x.kcal,amt:"kézzel beírva"}));store(LKEY,log);
   quickText="";quickChoice={};showEat=false;render();toast(items.length+" tétel hozzáadva");
 }
 document.addEventListener("input",e=>{if(e.target.id==="quickText"){quickText=e.target.value;quickChoice={};$("#quickOut").innerHTML=quickHtml()}});
@@ -348,7 +351,7 @@ function eatForm(){
   if(!i){
     const uses={};log.forEach(x=>{if(x.ing&&whoOf(x)===who)uses[x.ing]=(uses[x.ing]||0)+1});
     const all=list("ings").sort((a,b)=>(uses[b.id]||0)-(uses[a.id]||0));
-    return `<form id="eatForm" class="box">${all.length?`<label class="f">Gyorsbeírás</label><input id="quickText" autocomplete="off" placeholder="3 tojás, 45 g kolbász" value="${esc(quickText)}"><div id="quickOut">${quickHtml()}</div><label class="f">Vagy válassz egyet</label><input id="eatSearch" placeholder="Keresés…">${all.map((x,n)=>`<div class="row item tap" style="--c:${colorOf(n)}" data-act="eatPick" data-id="${x.id}" data-find="${esc(x.name.toLowerCase())}" ${n>=6?"hidden":""}><div class="grow">${esc(x.name)}<div class="mut">${perText(x)}</div></div></div>`).join("")}${all.length>6?`<div class="mut">A többit a keresővel találod meg.</div>`:""}`:`<div class="mut">Előbb vegyél fel alapanyagot az Alapanyag fülön.</div>`}</form>`;
+    return `<form id="eatForm" class="box">${all.length?`<label class="f">Gyorsbeírás</label><input id="quickText" autocomplete="off" placeholder="3 tojás, 45 g kolbász" value="${esc(quickText)}"><div class="mut">Ami nincs a listában, ahhoz írd oda a kalóriát: 3+1 kávé 80 kcal</div><div id="quickOut">${quickHtml()}</div><label class="f">Vagy válassz egyet</label><input id="eatSearch" placeholder="Keresés…">${all.map((x,n)=>`<div class="row item tap" style="--c:${colorOf(n)}" data-act="eatPick" data-id="${x.id}" data-find="${esc(x.name.toLowerCase())}" ${n>=6?"hidden":""}><div class="grow">${esc(x.name)}<div class="mut">${perText(x)}</div></div></div>`).join("")}${all.length>6?`<div class="mut">A többit a keresővel találod meg.</div>`:""}`:`<div class="mut">Előbb vegyél fel alapanyagot az Alapanyag fülön.</div>`}</form>`;
   }
   const start=eatBox||i.type==="unit"?1:100;
   return `<form id="eatForm" class="box"><div class="links"><button type="button" class="small" data-act="eatBack">← Másik</button></div>
