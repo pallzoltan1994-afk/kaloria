@@ -580,7 +580,7 @@ meals(){
 ings(){
   const e=editIng?get("ings",editIng):null, type=e?e.type:"g";
   const units=e&&e.type==="unit"&&!UNITS.includes(e.unit)?[...UNITS,e.unit]:UNITS;
-  return `<h1>Alapanyagok</h1><form class="card" id="ingForm"><h2>${e?"Módosítás":"Új alapanyag"}</h2>
+  return `<h1>Alapanyagok</h1>${list("ings").length?`<div class="card"><input id="search" placeholder="Keresés az alapanyagok között…" value="${esc(query)}"></div>`:""}<form class="card" id="ingForm"><h2>${e?"Módosítás":"Új alapanyag"}</h2>
   <label class="f">Név</label><input name="name" required value="${e?esc(e.name):""}">
   <label class="f">Mire adod meg a kalóriát?</label><select name="type">
   <option value="g" ${type==="g"?"selected":""}>100 g</option><option value="ml" ${type==="ml"?"selected":""}>100 ml</option><option value="unit" ${type==="unit"?"selected":""}>1 darab / doboz / kanál…</option></select>
@@ -588,7 +588,7 @@ ings(){
   <label class="f">Kalória (kcal)</label><input name="kcal" inputmode="decimal" required value="${e?esc(String(e.kcal).replace(".",",")):""}">
   <div id="packBox" ${type==="unit"?"hidden":""}><label class="f">Dobozos? 1 doboz hány g / ml (nem kötelező)</label><input name="pack" inputmode="decimal" placeholder="pl. 120" value="${e&&e.pack?esc(String(e.pack).replace(".",",")):""}"></div>
   <div class="btns"><button class="p">${e?"Mentés":"Hozzáadás"}</button>${e?`<button type="button" data-act="cancel">Mégse</button><button type="button" class="d" data-act="delIng">Törlés</button>`:""}</div></form>
-  <div class="card">${list("ings").map((i,n)=>`<div class="row item tap" style="--c:${colorOf(n)}" data-ing="${i.id}"><div class="grow">${esc(i.name)}<div class="mut">${perText(i)}</div></div><div class="mut">✏️</div></div>`).join("")||"Még üres a lista."}</div>`;
+  <div class="card" id="rows">${list("ings").map((i,n)=>`<div class="row item tap" style="--c:${colorOf(n)}" data-name="${esc(i.name.toLowerCase())}" data-ing="${i.id}"><div class="grow">${esc(i.name)}<div class="mut">${perText(i)}</div></div><div class="mut">✏️</div></div>`).join("")||"Még üres a lista."}</div>`;
 },
 pots(){
   const e=editPot?get("pots",editPot):null;
@@ -636,7 +636,9 @@ function render(){
 }
 /* Kereséshez: kisbetű, ékezet nélkül (a "turo" is megtalálja a "Túró"-t). */
 const plain=t=>t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
-function filter(){document.querySelectorAll("#rows .row").forEach(r=>r.style.display=plain(r.dataset.name).includes(plain(query))?"":"none")}
+function filter(){document.querySelectorAll("#rows .row").forEach(r=>r.style.display=plain(r.dataset.name).includes(plain(query))?"":"none");
+  /* Keresés közben az új alapanyag űrlapja nem tolja lejjebb a találatokat. */
+  const f=$("#ingForm");if(f)f.style.display=plain(query)&&!editIng?"none":""}
 function numbers(){
   if($("#total")){const t=totalOf(draft.items);$("#total").textContent=kc(t);if($("#res"))$("#res").innerHTML=weighResult(draft,t)}
   if($("#ttotal")){const t=totalOf(temp.items);$("#ttotal").textContent=kc(t);$("#res").innerHTML=weighResult(temp,t)}
@@ -780,7 +782,7 @@ document.addEventListener("click",e=>{
   if(d.go)go(d.go);
   else if(d.act)acts[d.act](d);
   else if(d.open)openIt(d.open);
-  else if(d.ing){editIng=d.ing;render();$("#view").scrollTo(0,0)}
+  else if(d.ing){editIng=d.ing;query="";render();$("#view").scrollTo(0,0)}
   else if(d.pot&&t.tagName==="DIV"){editPot=d.pot;render();$("#view").scrollTo(0,0)}
 });
 document.addEventListener("input",e=>{
