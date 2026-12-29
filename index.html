@@ -661,6 +661,17 @@ function liftSearch(){
 }
 document.addEventListener("focusin",e=>{if(e.target.id==="search"&&tab==="ings"){$("#view").classList.add("searching");liftSearch();setTimeout(liftSearch,350)}});
 document.addEventListener("focusout",e=>{if(e.target.id==="search"&&!query){$("#view").classList.remove("searching");window.scrollTo(0,0)}});
+/* Mezőbe koppintáskor a kurzor a végére ugrik, hogy a törlés rögtön működjön (iPhone-on különben az elejére kerülhet).
+   Már aktív mezőben a második koppintással bárhová lehet állni. */
+document.addEventListener("focusin",e=>{
+  const t=e.target;
+  if(t.tagName!=="INPUT"||t.type!=="text")return;
+  const end=()=>{if(document.activeElement===t)t.setSelectionRange(t.value.length,t.value.length)};
+  setTimeout(end,0);setTimeout(end,80);
+  const tap=()=>end();
+  t.addEventListener("click",tap,{once:true});
+  t.addEventListener("blur",()=>t.removeEventListener("click",tap),{once:true});
+});
 function numbers(){
   if($("#total")){const t=totalOf(draft.items);$("#total").textContent=kc(t);if($("#res"))$("#res").innerHTML=weighResult(draft,t)}
   if($("#ttotal")){const t=totalOf(temp.items);$("#ttotal").textContent=kc(t);$("#res").innerHTML=weighResult(temp,t)}
