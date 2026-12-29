@@ -384,10 +384,32 @@ function typing(){
   }
   return null;
 }
+/* A név beírása a gépelt töredék helyére. Ha az előtte lévő tétel már kész, vesszőt teszünk közé. */
+function picked(t,i){
+  let before=quickText.slice(0,t.start);
+  const seg=before.split(/[;\n+]|,(?!\d)|\s(?:és|es)\s/i).pop().trim();
+  const hasName=(seg.match(/[a-záéíóöőúüű]+/gi)||[]).some(w=>!new RegExp("^(?:"+UNITWORDS+")$","i").test(w));
+  const nextQty=/^\d.*[a-záéíóöőúüű)].*\s\d[\d.,]*\s*(?:dkg|kg|g|ml|dl|l|db|doboz)?$/i.test(seg);
+  if(hasName&&!nextQty)before=before.trimEnd()+", ";
+  /* Ha a töredék már a teljes név volt, nem nyúlunk a szöveghez. */
+  return plain(t.text)===plain(i.name)?quickText:before+i.name+" ";
+}
+function itemsFor(text){
+  const old=quickText;quickText=text;
+  const items=quickItems();quickText=old;
+  return items;
+}
+/* Ha minden megvan (név és mennyiség), a gomb rögtön hozzáadja; ha nem, csak a nevet írja be. */
+function addButton(items,id){
+  if(!items.length||items.some(x=>x.err))return "";
+  const x=items[items.length-1], sum=items.reduce((s,y)=>s+y.kcal,0);
+  const label=items.length>1?`${items.length} tétel`:x.i?`${amountText(x.i,x.q)} ${x.i.name}`:x.name;
+  return `<button type="button" class="small p" data-act="sugAdd" ${id?`data-id="${id}"`:""}>✓ ${esc(label)} · ${kc(sum)}</button>`;
+}
 function sugHtml(){
   const t=typing();
-  if(!t||t.found.some(i=>plain(i.name)===plain(t.text)))return "";
-  return t.found.slice(0,6).map(i=>`<button type="button" class="small" data-act="sugPick" data-id="${i.id}">${esc(i.name)}</button>`).join("");
+  if(!t)return addButton(quickItems());
+  return t.found.slice(0,6).map(i=>addButton(itemsFor(picked(t,i)),i.id)||(plain(i.name)===plain(t.text)?"":`<button type="button" class="small" data-act="sugPick" data-id="${i.id}">${esc(i.name)}</button>`)).join("");
 }
 document.addEventListener("mousedown",e=>{if(e.target.closest("#quickSug"))e.preventDefault()});
 function quickHtml(){
@@ -396,7 +418,7 @@ function quickHtml(){
   const rows=items.map(x=>`<div class="row"><div class="grow">${x.found&&x.found.length>1?`<select data-quick="${x.k}" aria-label="Melyik?">${x.found.map(i=>`<option value="${i.id}" ${i.id===x.i.id?"selected":""}>${esc(i.name)}</option>`).join("")}</select>`:esc(x.i?x.i.name:x.name||x.text)}${x.err?`<div class="warn">${esc(x.err)}</div>`:`<div class="mut">${x.i?esc(amountText(x.i,x.q)):"kézzel beírva"}</div>`}</div>${x.err?"":`<b>${kc(x.kcal)}</b>`}</div>`).join("");
   return rows+`<div class="row"><div class="grow"><b>Összesen</b></div><b>${kc(items.reduce((s,x)=>s+(x.err?0:x.kcal),0))}</b></div><div class="btns"><button class="p">Hozzáadás</button></div>`;
 }
-function addQuick(){
+function addQuick(keep){
   const items=quickItems();
   if(!items.length)return;
   if(items.some(x=>x.err))return alert("Javítsd a pirossal jelölt tételt.");
@@ -404,7 +426,10 @@ function addQuick(){
   items.forEach(x=>log.push(x.i?{id:uid(),who,day:today(),name:x.i.name,g:x.q,kcal:x.kcal,ing:x.i.id,amt:amountText(x.i,x.q)}:{id:uid(),who,day:today(),name:x.name,g:0,kcal:x.kcal,amt:"kézzel beírva"}));
   if(grp)log.slice(from).forEach(x=>x.grp=grp);
   store(LKEY,log);
-  quickText="";quickChoice={};showEat=false;render();toast(items.length+" tétel hozzáadva");
+  quickText="";quickChoice={};showEat=!!keep;
+  const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y);toast(items.length+" tétel hozzáadva");
+  /* Gombról hozzáadva a mező nyitva marad, jöhet a következő. */
+  if(keep)$("#quickText")?.focus();
 }
 document.addEventListener("input",e=>{if(e.target.id==="quickText"){quickText=e.target.value;quickChoice={};$("#quickSug").innerHTML=sugHtml();$("#quickOut").innerHTML=quickHtml()}});
 document.addEventListener("change",e=>{const k=e.target.dataset.quick;if(k!==undefined){quickChoice[k]=e.target.value;$("#quickOut").innerHTML=quickHtml()}});
@@ -663,14 +688,13 @@ const acts={
   sugPick(d){
     const t=typing(), i=get("ings",d.id);
     if(!t||!i)return;
-    /* Ha az előtte lévő tétel már kész (név és mennyiség is megvan, vagy csak név), vesszőt teszünk közé. */
-    let before=quickText.slice(0,t.start);
-    const seg=before.split(/[;\n+]|,(?!\d)|\s(?:és|es)\s/i).pop().trim();
-    const hasName=(seg.match(/[a-záéíóöőúüű]+/gi)||[]).some(w=>!new RegExp("^(?:"+UNITWORDS+")$","i").test(w));
-    const nextQty=/^\d.*[a-záéíóöőúüű)].*\s\d[\d.,]*\s*(?:dkg|kg|g|ml|dl|l|db|doboz)?$/i.test(seg);
-    if(hasName&&!nextQty)before=before.trimEnd()+", ";
-    quickText=before+i.name+" ";quickChoice={};
+    quickText=picked(t,i);quickChoice={};
     const el=$("#quickText");el.value=quickText;$("#quickSug").innerHTML="";$("#quickOut").innerHTML=quickHtml();el.focus();
+  },
+  sugAdd(d){
+    const t=typing(), i=d.id&&get("ings",d.id);
+    if(t&&i){quickText=picked(t,i);quickChoice={}}
+    addQuick(true);
   },
   chartPoint(d){chartDay=d.day;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
   toggleGrp(d){openGrp=openGrp===d.id?null:d.id;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
