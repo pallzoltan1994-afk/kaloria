@@ -96,6 +96,7 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2
 .kcal{white-space:nowrap;font-weight:700;font-size:14px;color:var(--mut)}
 .chev{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:22px;font-weight:600;background:var(--soft)}
 .box{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
+.fatrow{display:flex;align-items:center;gap:12px;margin-top:14px;font-weight:700}
 .batch{background:var(--bg);border-radius:16px;padding:0 14px 14px;margin-top:12px}
 .bhead{display:flex;justify-content:space-between;gap:8px;padding:12px 0 8px;margin-bottom:10px;border-bottom:1px solid var(--line);font-weight:700}
 .batch .kcal{color:var(--acc);font-size:17px}
@@ -276,7 +277,11 @@ const totalOf=items=>Object.entries(items).reduce((s,[id,q])=>{const i=get("ings
 const batchesOf=m=>m.batches||(m.last&&m.last.net?[{id:"regi",date:m.last.date,kcal:m.last.kcal,net:m.last.net}]:[]);
 function withBatches(m,batches){const x={...m,batches};delete x.last;return x}
 const whatText=items=>Object.entries(items).map(([id,q])=>{const i=get("ings",id);return i?`${i.name} ${amountText(i,num(q))}`:""}).filter(Boolean).join(", ");
-function newBatch(items,net){return {id:uid(),date:new Date().toLocaleString("hu-HU",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}),kcal:totalOf(items),net,what:whatText(items)}}
+/* Kiöntött zsír: becsült levonás százalékban, a kajánál megjegyezve. */
+const fatOf=s=>s.fatOn?Math.min(90,Math.max(0,num(s.fatPct??"15")||0)):0;
+const fatState=m=>({fatOn:!!m.fat,fatPct:String(m.fat||15).replace(".",",")});
+function withFat(m,s){const f=fatOf(s), x={...m};if(f)x.fat=f;else delete x.fat;return x}
+function newBatch(items,net,fat=0){return {id:uid(),date:new Date().toLocaleString("hu-HU",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}),kcal:totalOf(items)*(1-fat/100),net,what:whatText(items)+(fat?" · zsír −"+fmt(fat)+"%":"")}}
 function takeHtml(m){
   const all=batchesOf(m);
   if(!all.length)return `<div class="res mut">Még nincs elmentett főzés. Nyomd meg az „Újra megfőztem” gombot, és írd be a kész kaja súlyát.</div>`;
@@ -484,6 +489,8 @@ function weighHtml(s){
   const opts=list("pots").map(p=>`<option value="${p.id}" ${s.pot===p.id?"selected":""}>${esc(p.name)} (${fmt(p.g)} g)</option>`).join("");
   return `<label class="f">Edény</label><select data-w="pot"><option value="">Nincs / már le van vonva</option>${opts}</select>
   <label class="f">Mért súly a kész kajával (g)</label><input data-w="weight" inputmode="decimal" value="${esc(s.weight)}">
+  <label class="fatrow"><input type="checkbox" data-w="fatOn" ${s.fatOn?"checked":""}> A zsírt kiöntöttük</label>
+  <div id="fatBox" ${s.fatOn?"":"hidden"}><label class="f">Ennyit vonjon le a kalóriából (%)</label><input data-w="fatPct" inputmode="decimal" value="${esc(s.fatPct??"15")}"></div>
   <div class="res" id="res"></div>`;
 }
 function netWeight(s){const p=get("pots",s.pot);return num(s.weight)-(p?p.g:0)}
@@ -491,7 +498,8 @@ function weighResult(s,total){
   if(!num(s.weight))return "";
   const net=netWeight(s);
   if(net<=0)return `<div class="warn">A mért súly kisebb, mint az edény.</div>`;
-  let h=`Kaja súlya: <b>${fmt(net)} g</b><br>100 g = <b>${fmt(total/net*100)} kcal</b>`;  return h;
+  const fat=fatOf(s), left=total*(1-fat/100);
+  let h=`Kaja súlya: <b>${fmt(net)} g</b><br>100 g = <b>${fmt(left/net*100)} kcal</b>`+(fat?`<br><span class="mut">Zsír levonva: ${kc(total-left)}, marad ${kc(left)}</span>`:"");  return h;
 }
 
 /* ---- naptár: melyik nap mit és mennyit ettél ---- */
@@ -660,7 +668,7 @@ function numbers(){
 function go(t){$("#view").classList.remove("searching");editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";render();$("#view").scrollTo(0,0)}
 function openIt(id){
   cooking=false;
-  if(openMeal===id){openMeal=temp=null}else{openMeal=id;const m=get("meals",id);temp={items:asText((m.pending||m).items),pot:m.pending?.pot||"",weight:"",portion:""}}
+  if(openMeal===id){openMeal=temp=null}else{openMeal=id;const m=get("meals",id);temp={items:asText((m.pending||m).items),pot:m.pending?.pot||"",weight:"",portion:"",...fatState(m)}}
   render();
 }
 const asText=items=>Object.fromEntries(Object.entries(items).map(([k,v])=>[k,String(v).replace(".",",")]));
@@ -671,10 +679,10 @@ function saveMeal(asNew,later){
   if(!name)return alert("Adj nevet a kajának.");
   const old=!asNew&&draft.id?get("meals",draft.id):null;
   if(!old&&list("meals").some(m=>m.name.toLowerCase()===name.toLowerCase()))return alert("Már van ilyen nevű kaja, adj másik nevet.");
-  const meal={...(old||{id:uid()}),name,items};
+  const meal=withFat({...(old||{id:uid()}),name,items},draft);
   const cookedNow=num(draft.weight)&&netWeight(draft)>0;
   if(cookedNow)delete meal.pending;else if(later)meal.pending={items,pot:draft.pot};
-  put("meals",cookedNow?withBatches(meal,[...batchesOf(meal),newBatch(items,netWeight(draft))]):meal);
+  put("meals",cookedNow?withBatches(meal,[...batchesOf(meal),newBatch(items,netWeight(draft),fatOf(draft))]):meal);
   clearDraft();go("meals");toast(later&&!cookedNow?name+": ha megsült, itt mérd le":name+" elmentve a kaják közé");
 }
 function clearDraft(){draft={items:{},name:"",id:null,pot:"",weight:"",portion:""};saveDraft()}
@@ -686,7 +694,7 @@ const acts={
     for(const [id,q] of Object.entries(temp.items))if(num(q))items[id]=num(q);
     if(!Object.keys(items).length)return alert("Írd be, mennyi ment bele.");
     const m=get("meals",openMeal);
-    put("meals",{...m,pending:{items,pot:temp.pot}});cooking=false;openMeal=null;openIt(m.id);$("#view").scrollTo(0,0);toast("Ha megsült, itt mérd le");
+    put("meals",withFat({...m,pending:{items,pot:temp.pot}},temp));cooking=false;openMeal=null;openIt(m.id);$("#view").scrollTo(0,0);toast("Ha megsült, itt mérd le");
   },
   dropPending(){
     if(!confirm("Elveted ezt a még le nem mért főzést? A recept megmarad."))return;
@@ -698,7 +706,7 @@ const acts={
     if(!num(temp.weight))return alert("Írd be a kész kaja súlyát.");
     const net=netWeight(temp);
     if(net<=0)return alert("A mért súly kisebb, mint az edény.");
-    const done=withBatches(m,[...batchesOf(m),newBatch(temp.items,net)]);delete done.pending;
+    const done=withFat(withBatches(m,[...batchesOf(m),newBatch(temp.items,net,fatOf(temp))]),temp);delete done.pending;
     put("meals",done);toast("Főzés elmentve");
     cooking=false;render();$("#view").scrollTo(0,0);
   },
@@ -754,12 +762,12 @@ const acts={
   calPrev(){shiftMonth(-1)},
   calNext(){shiftMonth(1)},
   calDay(d){calDay=d.day;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
-  cook(){temp={items:asText(get("meals",openMeal).items),pot:"",weight:"",portion:""};cooking=true;render();$("#view").scrollTo(0,0)},
+  cook(){const m=get("meals",openMeal);temp={items:asText(m.items),pot:"",weight:"",portion:"",...fatState(m)};cooking=true;render();$("#view").scrollTo(0,0)},
   back(){cooking=false;render()},
   edit(){
     const m=get("meals",openMeal);
     if(Object.keys(draft.items).length&&draft.id!==m.id&&!confirm("A Főzés fülön lévő, el nem mentett összeállítás elvész. Folytatod?"))return;
-    draft={items:asText(m.items),name:m.name,id:m.id,pot:"",weight:"",portion:""};saveDraft();go("calc");
+    draft={items:asText(m.items),name:m.name,id:m.id,pot:"",weight:"",portion:"",...fatState(m)};saveDraft();go("calc");
   },
   delMeal(){if(confirm("Törlöd ezt a kaját?")){drop("meals",openMeal);if(draft.id===openMeal)clearDraft();openMeal=temp=null;render()}},
   cancel(){editIng=editPot=null;render()},
@@ -819,7 +827,7 @@ document.addEventListener("input",e=>{
   else if(d.take){const b=batchesOf(get("meals",openMeal)).find(x=>x.id===d.take), g=num(t.value);$("#take-"+b.id).innerHTML=!g?"":g>b.net?`<div class="warn">Ez több, mint az egész adag (${fmt(b.net)} g).</div>`:`${fmt(g)} g = <b>${kc(b.kcal/b.net*g)}</b>`}
   else if(d.qty){draft.items[d.qty]=typed(draft,d.qty,t.value);saveDraft();numbers()}
   else if(d.tqty){temp.items[d.tqty]=typed(temp,d.tqty,t.value);numbers()}
-  else if(d.w){const s=tab==="calc"?draft:temp;s[d.w]=t.value;if(tab==="calc")saveDraft();numbers()}
+  else if(d.w){const s=tab==="calc"?draft:temp;s[d.w]=t.type==="checkbox"?t.checked:t.value;if(d.w==="fatOn")$("#fatBox").hidden=!t.checked;if(tab==="calc")saveDraft();numbers()}
 });
 document.addEventListener("change",e=>{
   const t=e.target;
