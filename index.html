@@ -290,13 +290,65 @@ function moveForm(){
 function addMove(name,kcal){log.push({id:uid(),who,day:today(),name,g:0,kcal,move:true});store(LKEY,log);showMove=false;render();toast(name+" hozzáadva")}
 /* Amit nem főzünk meg, csak megeszünk: alapanyag egyenesen a mai napba. */
 let showEat=false, eatId=null, eatBox=false;
+/* Gyorsbeírás: "3 tojás, 45 g házi kolbász" -> alapanyagok és mennyiségek. Ékezet és rag nélkül is felismeri. */
+let quickText="", quickChoice={};
+const NUMWORDS={egy:1,ket:2,ketto:2,harom:3,negy:4,ot:5,fel:0.5};
+const UNITWORDS="dkg|kg|gramm|gr|g|ml|dl|l|darab|db|dobozzal|doboz|zacskoval|zacsko|csomag";
+function splitPart(part){
+  let t=plain(part).replace(/^(egy|ket|ketto|harom|negy|ot|fel)\s+/,(m,w)=>NUMWORDS[w]+" ");
+  let m=t.match(new RegExp("^(\\d+(?:\\.\\d+)?)\\s*(?:("+UNITWORDS+")(?![a-z]))?\\.?\\s*(.*)$"));
+  if(m)return {n:+m[1],unit:m[2]||"",name:m[3]};
+  m=t.match(new RegExp("^(.*?)\\s+(\\d+(?:\\.\\d+)?)\\s*("+UNITWORDS+")?\\.?$"));
+  return m?{n:+m[2],unit:m[3]||"",name:m[1]}:{n:null,unit:"",name:t};
+}
+function findIngs(name){
+  const all=list("ings"), words=s=>plain(s).split(/[^a-z0-9]+/).filter(Boolean), q=words(name);
+  if(!q.length)return [];
+  const exact=all.filter(i=>words(i.name).join(" ")===q.join(" "));
+  if(exact.length)return exact;
+  return all.filter(i=>{const n=words(i.name);return q.every(a=>n.some(b=>b.startsWith(a)||(b.length>2&&a.startsWith(b))))});
+}
+function amountOf(i,n,unit){
+  const boxWord=/^(doboz|zacsko|csomag)/.test(unit), piece=unit==="db"||unit==="darab";
+  if(i.type==="unit")return /^(g|gr|gramm|dkg|kg|ml|dl|l)$/.test(unit)?{err:"ez "+i.unit+" szerint van megadva, a darabszámot írd be"}:{q:n??1};
+  if(boxWord)return i.pack?{q:(n??1)*i.pack}:{err:"nincs megadva, hány gramm 1 doboz"};
+  const mult={dkg:10,kg:1000,dl:100,l:1000}[unit];
+  if(unit&&!piece)return {q:n*(mult||1)};
+  if(i.pack&&(n===null||piece||n<10))return {q:(n??1)*i.pack};
+  if(n!==null&&!piece&&n>=10)return {q:n};
+  return {err:"írd oda, hány "+unitOf(i)};
+}
+function quickItems(){
+  const parts=quickText.replace(/(\d),(\d)/g,"$1.$2").split(/[,;\n+]|\s+(?:és|es)\s+/i).map(x=>x.trim()).filter(Boolean);
+  return parts.map((text,k)=>{
+    const p=splitPart(text), found=findIngs(p.name);
+    if(!found.length)return {text,k,err:"nincs ilyen alapanyag"};
+    const i=found.find(x=>x.id===quickChoice[k])||found[0], a=amountOf(i,p.n,p.unit);
+    return {text,k,i,found,...a,...(a.q>0?{kcal:kcalOf(i,a.q)}:{err:a.err||"írd be a mennyiséget"})};
+  });
+}
+function quickHtml(){
+  const items=quickItems();
+  if(!items.length)return "";
+  const rows=items.map(x=>`<div class="row"><div class="grow">${x.found&&x.found.length>1?`<select data-quick="${x.k}" aria-label="Melyik?">${x.found.map(i=>`<option value="${i.id}" ${i.id===x.i.id?"selected":""}>${esc(i.name)}</option>`).join("")}</select>`:esc(x.i?x.i.name:x.text)}${x.err?`<div class="warn">${esc(x.err)}</div>`:`<div class="mut">${esc(amountText(x.i,x.q))}</div>`}</div>${x.err?"":`<b>${kc(x.kcal)}</b>`}</div>`).join("");
+  return rows+`<div class="row"><div class="grow"><b>Összesen</b></div><b>${kc(items.reduce((s,x)=>s+(x.err?0:x.kcal),0))}</b></div><div class="btns"><button class="p">Hozzáadás</button></div>`;
+}
+function addQuick(){
+  const items=quickItems();
+  if(!items.length)return;
+  if(items.some(x=>x.err))return alert("Javítsd a pirossal jelölt tételt.");
+  items.forEach(x=>log.push({id:uid(),who,day:today(),name:x.i.name,g:x.q,kcal:x.kcal,ing:x.i.id,amt:amountText(x.i,x.q)}));store(LKEY,log);
+  quickText="";quickChoice={};showEat=false;render();toast(items.length+" tétel hozzáadva");
+}
+document.addEventListener("input",e=>{if(e.target.id==="quickText"){quickText=e.target.value;quickChoice={};$("#quickOut").innerHTML=quickHtml()}});
+document.addEventListener("change",e=>{const k=e.target.dataset.quick;if(k!==undefined){quickChoice[k]=e.target.value;$("#quickOut").innerHTML=quickHtml()}});
 function eatForm(){
   if(!showEat)return "";
   const i=eatId&&get("ings",eatId);
   if(!i){
     const uses={};log.forEach(x=>{if(x.ing&&whoOf(x)===who)uses[x.ing]=(uses[x.ing]||0)+1});
     const all=list("ings").sort((a,b)=>(uses[b.id]||0)-(uses[a.id]||0));
-    return `<form id="eatForm" class="box">${all.length?`<input id="eatSearch" placeholder="Mit ettél? Keresés…">${all.map((x,n)=>`<div class="row item tap" style="--c:${colorOf(n)}" data-act="eatPick" data-id="${x.id}" data-find="${esc(x.name.toLowerCase())}" ${n>=6?"hidden":""}><div class="grow">${esc(x.name)}<div class="mut">${perText(x)}</div></div></div>`).join("")}${all.length>6?`<div class="mut">A többit a keresővel találod meg.</div>`:""}`:`<div class="mut">Előbb vegyél fel alapanyagot az Alapanyag fülön.</div>`}</form>`;
+    return `<form id="eatForm" class="box">${all.length?`<label class="f">Gyorsbeírás</label><input id="quickText" autocomplete="off" placeholder="3 tojás, 45 g kolbász" value="${esc(quickText)}"><div id="quickOut">${quickHtml()}</div><label class="f">Vagy válassz egyet</label><input id="eatSearch" placeholder="Keresés…">${all.map((x,n)=>`<div class="row item tap" style="--c:${colorOf(n)}" data-act="eatPick" data-id="${x.id}" data-find="${esc(x.name.toLowerCase())}" ${n>=6?"hidden":""}><div class="grow">${esc(x.name)}<div class="mut">${perText(x)}</div></div></div>`).join("")}${all.length>6?`<div class="mut">A többit a keresővel találod meg.</div>`:""}`:`<div class="mut">Előbb vegyél fel alapanyagot az Alapanyag fülön.</div>`}</form>`;
   }
   const start=eatBox||i.type==="unit"?1:100;
   return `<form id="eatForm" class="box"><div class="links"><button type="button" class="small" data-act="eatBack">← Másik</button></div>
@@ -308,7 +360,7 @@ function eatForm(){
 const eatAmount=(i,v)=>num(v)*(eatBox&&i.pack?i.pack:1);
 function addEaten(f){
   const i=eatId&&get("ings",eatId);
-  if(!i)return;
+  if(!i)return addQuick();
   const q=eatAmount(i,f.elements.q.value);
   if(!(q>0))return alert("Írd be, mennyit ettél.");
   log.push({id:uid(),who,day:today(),name:i.name,g:q,kcal:kcalOf(i,q),ing:i.id,amt:amountText(i,q)});store(LKEY,log);
@@ -494,7 +546,7 @@ function numbers(){
   if($("#total")){const t=totalOf(draft.items);$("#total").textContent=kc(t);if($("#res"))$("#res").innerHTML=weighResult(draft,t)}
   if($("#ttotal")){const t=totalOf(temp.items);$("#ttotal").textContent=kc(t);$("#res").innerHTML=weighResult(temp,t)}
 }
-function go(t){editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;showLog=showMove=showEat=false;eatId=null;query="";render();$("#view").scrollTo(0,0)}
+function go(t){editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";render();$("#view").scrollTo(0,0)}
 function openIt(id){
   cooking=false;
   if(openMeal===id){openMeal=temp=null}else{openMeal=id;temp={items:asText(get("meals",id).items),pot:"",weight:"",portion:""}}
@@ -536,14 +588,14 @@ const acts={
     const out=$("#take-"+d.id);out.innerHTML=`✅ Beírva: ${fmt(g)} g = <b>${kc(kcal)}</b>`;out.scrollIntoView({block:"center"});toast("Beírva a mai napodhoz");
   },
 
-  toggleEat(){showEat=!showEat;showMove=false;eatId=null;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
+  toggleEat(){quickText="";quickChoice={};showEat=!showEat;showMove=false;eatId=null;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
   eatPick(d){eatId=d.id;eatBox=!!get("ings",d.id).pack;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
   eatBack(){eatId=null;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
   toggleMove(){showEat=false;showMove=!showMove;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
   moveAgain(d){const x=log.find(y=>y.id===d.id);addMove(x.name,x.kcal)},
   toggleLog(){showLog=!showLog;render()},
   unlog(d){if(!confirm("Törlöd ezt a bejegyzést?"))return;log=log.filter(x=>x.id!==d.id);store(LKEY,log);render()},
-  person(d){who=d.name;showLog=false;showMove=showEat=false;eatId=null;store("kaloria-szemely",who);render()},
+  person(d){who=d.name;showLog=false;showMove=showEat=false;eatId=null;quickText="";quickChoice={};store("kaloria-szemely",who);render()},
   delMeas(d){if(!confirm("Törlöd ezt a mérést?"))return;meas=meas.filter(x=>x.id!==d.id);store("kaloria-meresek",meas);render()},
   tap(d){
     const r=routines.find(x=>x.id===d.id), n=log.filter(x=>x.r===r.id&&x.day===today()&&whoOf(x)===who).length;
