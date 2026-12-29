@@ -53,6 +53,7 @@ button.small{min-height:36px;padding:6px 14px;font-size:13px;margin-top:8px}
 .chart text{fill:var(--mut);font-size:11px}
 .chart .dot{fill:var(--acc);stroke:var(--card);stroke-width:2}
 .chart .hit{fill:transparent}
+#view.searching{padding-bottom:75vh}
 .gline{display:flex;justify-content:space-between;gap:8px;line-height:1.6}
 .gopen{padding-left:14px;border-left:3px solid var(--soft)}
 .row.pack{flex-wrap:wrap;row-gap:8px}
@@ -637,14 +638,22 @@ function render(){
 }
 /* Kereséshez: kisbetű, ékezet nélkül (a "turo" is megtalálja a "Túró"-t). */
 const plain=t=>t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
-function filter(){document.querySelectorAll("#rows .row").forEach(r=>r.style.display=plain(r.dataset.name).includes(plain(query))?"":"none");
-  /* Keresés közben az új alapanyag űrlapja nem tolja lejjebb a találatokat. */
-  const f=$("#ingForm");if(f){const hide=!!plain(query)&&!editIng;f.style.display=hide?"none":"";if(hide)$("#view").scrollTop=0}}
+function filter(){document.querySelectorAll("#rows .row").forEach(r=>r.style.display=plain(r.dataset.name).includes(plain(query))?"":"none")}
+/* Alapanyag-kereső: koppintáskor a mező a lap tetejére görög, így a találatok a billentyűzet fölött vannak.
+   Semmit nem tüntetünk el gépelés közben, mert attól iPhone-on üres (fekete) lett a képernyő. */
+function liftSearch(){
+  const s=$("#search"), v=$("#view");
+  if(tab!=="ings"||!s||document.activeElement!==s)return;
+  window.scrollTo(0,0);
+  v.scrollTop+=s.closest(".card").getBoundingClientRect().top-v.getBoundingClientRect().top-8;
+}
+document.addEventListener("focusin",e=>{if(e.target.id==="search"&&tab==="ings"){$("#view").classList.add("searching");liftSearch();setTimeout(liftSearch,350)}});
+document.addEventListener("focusout",e=>{if(e.target.id==="search"&&!query){$("#view").classList.remove("searching");window.scrollTo(0,0)}});
 function numbers(){
   if($("#total")){const t=totalOf(draft.items);$("#total").textContent=kc(t);if($("#res"))$("#res").innerHTML=weighResult(draft,t)}
   if($("#ttotal")){const t=totalOf(temp.items);$("#ttotal").textContent=kc(t);$("#res").innerHTML=weighResult(temp,t)}
 }
-function go(t){editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";render();$("#view").scrollTo(0,0)}
+function go(t){$("#view").classList.remove("searching");editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";render();$("#view").scrollTo(0,0)}
 function openIt(id){
   cooking=false;
   if(openMeal===id){openMeal=temp=null}else{openMeal=id;temp={items:asText(get("meals",id).items),pot:"",weight:"",portion:""}}
