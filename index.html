@@ -540,7 +540,8 @@ function cookView(m){
   <div class="card"><h2>Mennyi ment bele most?</h2><div class="mut">A recept nem változik, az átírás csak erre a főzésre szól.</div>${rows}
   <div class="row"><div class="grow"><b>Összesen</b></div><b id="ttotal"></b></div></div>
   <div class="card"><h2>Kész kaja lemérése</h2>${weighHtml(temp)}</div>
-  <div class="btns"><button class="p" data-act="cooked">Mai főzés mentése</button></div>`;
+  <div class="btns"><button class="p" data-act="cooked">Mai főzés mentése</button></div>
+  <div class="btns"><button data-act="cookLater">⏳ Még sül, mentés későbbre</button></div>`;
 }
 
 /* Ugyanaz a színsor a kajáknál, az alapanyagoknál és az edényeknél. */
@@ -556,23 +557,26 @@ calc(){
   <div class="card"><h2>Kész kaja lemérése</h2>${weighHtml(draft)}</div>
   <div class="card"><h2>${draft.id?"Kaja módosítása":"Mentés kajaként"}</h2>
   <input id="mname" placeholder="Kaja neve" value="${esc(draft.name)}">
+  <div class="btns"><button data-act="saveLater">⏳ Még sül, mentés későbbre</button></div>
   <div class="btns"><button class="p" data-act="saveMeal">${draft.id?"Módosítás mentése":"Mentés"}</button>
   ${draft.id?`<button data-act="saveNew">Mentés újként</button>`:""}<button class="d" data-act="clear">Törlés, újrakezdés</button></div></div>`;
 },
 meals(){
   if(calendar)return calendarView();
   if(cooking)return cookView(get("meals",openMeal));
-  const meals=list("meals");
+  const meals=list("meals").sort((a,b)=>!!b.pending-!!a.pending);
   if(!meals.length)return `${mealsHead()}${todayHtml()}<div class="card">Még nincs elmentett kaja. A <b>Főzés</b> fülön pipáld be a hozzávalókat, adj nevet, és mentsd el.</div>`;
   return mealsHead()+todayHtml()+meals.map((m,n)=>{
     const open=openMeal===m.id, color=colorOf(n);
     let h=`<div class="card meal" style="--c:${color}"><div class="row tap" data-open="${m.id}"><span class="ico" aria-hidden="true">${["🍲","🥗","🍝","🍛","🥘"][n%5]}</span><div class="grow"><b>${esc(m.name)}</b>
-    ${batchesOf(m).length?`<div class="mut">Elmentett főzés: ${batchesOf(m).length} db</div>`:""}</div>
+    ${m.pending?`<div class="burn">⏳ Még nincs lemérve</div>`:batchesOf(m).length?`<div class="mut">Elmentett főzés: ${batchesOf(m).length} db</div>`:""}</div>
     <div class="kcal">${kc(totalOf(m.items))}</div><span class="chev" aria-hidden="true">${open?"−":"+"}</span></div>`;
     if(open){
+      if(m.pending)h+=`<div class="box"><h2>⏳ Megsült? Mérd le</h2><div class="row"><div class="grow">Belement összesen</div><b id="ttotal"></b></div>${weighHtml(temp)}
+      <div class="btns"><button class="p" data-act="cooked">Súly mentése</button><button class="d" data-act="dropPending">Elvetem</button></div></div>`;
       h+=`<div class="box take"><h2>Kiveszek belőle</h2>${takeHtml(m)}</div>
       <div class="box need"><h2>Miből mennyi kell</h2>${Object.entries(m.items).map(([id,q])=>{const i=get("ings",id);return i?`<div class="row"><div class="grow">${esc(i.name)}</div><b>${esc(amountText(i,q))}</b></div>`:""}).join("")}</div>
-      <div class="btns"><button class="p" data-act="cook">Újra megfőztem</button></div>
+      ${m.pending?"":`<div class="btns"><button class="p" data-act="cook">Újra megfőztem</button></div>`}
       <div class="btns"><button data-act="edit">Recept szerkesztése</button><button class="d" data-act="delMeal">Törlés</button></div>`;
     }
     return h+`</div>`;
@@ -656,11 +660,11 @@ function numbers(){
 function go(t){$("#view").classList.remove("searching");editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";render();$("#view").scrollTo(0,0)}
 function openIt(id){
   cooking=false;
-  if(openMeal===id){openMeal=temp=null}else{openMeal=id;temp={items:asText(get("meals",id).items),pot:"",weight:"",portion:""}}
+  if(openMeal===id){openMeal=temp=null}else{openMeal=id;const m=get("meals",id);temp={items:asText((m.pending||m).items),pot:m.pending?.pot||"",weight:"",portion:""}}
   render();
 }
 const asText=items=>Object.fromEntries(Object.entries(items).map(([k,v])=>[k,String(v).replace(".",",")]));
-function saveMeal(asNew){
+function saveMeal(asNew,later){
   const name=draft.name.trim(), items={};
   for(const [id,q] of Object.entries(draft.items))if(get("ings",id)&&num(q))items[id]=num(q);
   if(!Object.keys(items).length)return alert("Pipálj be legalább egy alapanyagot, mennyiséggel.");
@@ -669,20 +673,33 @@ function saveMeal(asNew){
   if(!old&&list("meals").some(m=>m.name.toLowerCase()===name.toLowerCase()))return alert("Már van ilyen nevű kaja, adj másik nevet.");
   const meal={...(old||{id:uid()}),name,items};
   const cookedNow=num(draft.weight)&&netWeight(draft)>0;
+  if(cookedNow)delete meal.pending;else if(later)meal.pending={items,pot:draft.pot};
   put("meals",cookedNow?withBatches(meal,[...batchesOf(meal),newBatch(items,netWeight(draft))]):meal);
-  clearDraft();go("meals");toast(name+" elmentve a kaják közé");
+  clearDraft();go("meals");toast(later&&!cookedNow?name+": ha megsült, itt mérd le":name+" elmentve a kaják közé");
 }
 function clearDraft(){draft={items:{},name:"",id:null,pot:"",weight:"",portion:""};saveDraft()}
 
 const acts={
-  saveMeal:()=>saveMeal(false), saveNew:()=>saveMeal(true),
+  saveMeal:()=>saveMeal(false), saveNew:()=>saveMeal(true), saveLater:()=>saveMeal(false,true),
+  cookLater(){
+    const items={};
+    for(const [id,q] of Object.entries(temp.items))if(num(q))items[id]=num(q);
+    if(!Object.keys(items).length)return alert("Írd be, mennyi ment bele.");
+    const m=get("meals",openMeal);
+    put("meals",{...m,pending:{items,pot:temp.pot}});cooking=false;openMeal=null;openIt(m.id);$("#view").scrollTo(0,0);toast("Ha megsült, itt mérd le");
+  },
+  dropPending(){
+    if(!confirm("Elveted ezt a még le nem mért főzést? A recept megmarad."))return;
+    const m={...get("meals",openMeal)};delete m.pending;put("meals",m);openMeal=temp=null;render();
+  },
   clear(){if(confirm("Törlöd az összeállítást és újrakezded?")){clearDraft();query="";render()}},
   cooked(){
     const m=get("meals",openMeal);
     if(!num(temp.weight))return alert("Írd be a kész kaja súlyát.");
     const net=netWeight(temp);
     if(net<=0)return alert("A mért súly kisebb, mint az edény.");
-    put("meals",withBatches(m,[...batchesOf(m),newBatch(temp.items,net)]));toast("Főzés elmentve");
+    const done=withBatches(m,[...batchesOf(m),newBatch(temp.items,net)]);delete done.pending;
+    put("meals",done);toast("Főzés elmentve");
     cooking=false;render();$("#view").scrollTo(0,0);
   },
   eat(d){
@@ -747,7 +764,7 @@ const acts={
   delMeal(){if(confirm("Törlöd ezt a kaját?")){drop("meals",openMeal);if(draft.id===openMeal)clearDraft();openMeal=temp=null;render()}},
   cancel(){editIng=editPot=null;render()},
   delIng(){
-    const used=list("meals").filter(m=>editIng in m.items).map(m=>m.name);
+    const used=list("meals").filter(m=>editIng in m.items||editIng in (m.pending?.items||{})).map(m=>m.name);
     if(used.length)return alert("Nem törölhető, mert ezekben benne van: "+used.join(", "));
     if(confirm("Törlöd ezt az alapanyagot?")){drop("ings",editIng);delete draft.items[editIng];saveDraft();editIng=null;render()}
   },
@@ -764,7 +781,7 @@ const acts={
 const okId=id=>/^[a-z0-9]+$/.test(id);
 const valid={
   ings:x=>typeof x.name==="string"&&["g","ml","unit"].includes(x.type)&&Number.isFinite(x.kcal)&&(x.type!=="unit"||typeof x.unit==="string")&&(x.pack===undefined||(Number.isFinite(x.pack)&&x.pack>0)),
-  meals:x=>typeof x.name==="string"&&x.items&&Object.entries(x.items).every(([k,v])=>okId(k)&&Number.isFinite(v))&&(!x.last||Number.isFinite(x.last.kcal))&&(!x.batches||(Array.isArray(x.batches)&&x.batches.every(b=>b&&okId(b.id)&&Number.isFinite(b.kcal)&&Number.isFinite(b.net)&&b.net>0))),
+  meals:x=>typeof x.name==="string"&&x.items&&(!x.pending||(x.pending.items&&Object.entries(x.pending.items).every(([k,v])=>okId(k)&&Number.isFinite(v))))&&Object.entries(x.items).every(([k,v])=>okId(k)&&Number.isFinite(v))&&(!x.last||Number.isFinite(x.last.kcal))&&(!x.batches||(Array.isArray(x.batches)&&x.batches.every(b=>b&&okId(b.id)&&Number.isFinite(b.kcal)&&Number.isFinite(b.net)&&b.net>0))),
   pots:x=>typeof x.name==="string"&&Number.isFinite(x.g)
 };
 function merge(data){
