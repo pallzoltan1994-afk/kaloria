@@ -396,19 +396,30 @@ function picked(t,i){
   const qtyFirst=/\d[\d.]*\s*(?:dkg|kg|g|ml|dl|l|db|doboz)?\s*$/i.test(before);
   return before+i.name+(qtyFirst?", ":" ");
 }
-function sugHtml(){
+/* Amíg a nevet gépeled, a találatok sorai koppinthatók: a sor kitölti fent a nevet. */
+function typedRows(){
   const t=typing();
-  const names=t?t.found.slice(0,6).map(i=>`<button type="button" class="small" data-act="sugPick" data-id="${i.id}">${esc(i.name)}</button>`).join(""):"";
-  /* Amíg több találat közül nem választottál, nincs mit hozzáadni. */
-  const sure=!t||t.found.length===1||t.found.some(i=>plain(i.name)===plain(t.text));
-  const items=quickItems(), ok=sure&&items.length&&!items.some(x=>x.err);
-  return names+(ok?`<button type="button" class="small p" data-act="sugAdd">✓ Hozzáadás · ${kc(items.reduce((s,x)=>s+x.kcal,0))}</button>`:"");
+  if(!t)return null;
+  const sure=t.found.length===1||t.found.some(i=>plain(i.name)===plain(t.text));
+  const html=t.found.slice(0,6).map(i=>{
+    const old=quickText;quickText=picked(t,i);
+    const x=quickItems().pop();quickText=old;
+    return `<div class="row tap" data-act="sugPick" data-id="${i.id}"><div class="grow">${esc(i.name)}<div class="mut">${x&&x.kcal!==undefined?esc(amountText(i,x.q)):"koppints, majd írd be, mennyi"}</div></div>${x&&x.kcal!==undefined?`<b>${kc(x.kcal)}</b>`:""}</div>`;
+  }).join("");
+  return {html,sure};
 }
-document.addEventListener("mousedown",e=>{if(e.target.closest("#quickSug"))e.preventDefault()});
+function sugHtml(){
+  /* Amíg több találat közül nem választottál, nincs mit hozzáadni. */
+  const t=typedRows(), items=quickItems(), ok=(!t||t.sure)&&items.length&&!items.some(x=>x.err);
+  return ok?`<button type="button" class="small p" data-act="sugAdd">✓ Hozzáadás · ${kc(items.reduce((s,x)=>s+x.kcal,0))}</button>`:"";
+}
+document.addEventListener("mousedown",e=>{if(e.target.closest("#quickSug,#quickOut .tap"))e.preventDefault()});
+const quickRow=x=>`<div class="row"><div class="grow">${x.found&&x.found.length>1?`<select data-quick="${x.k}" aria-label="Melyik?">${x.found.map(i=>`<option value="${i.id}" ${i.id===x.i.id?"selected":""}>${esc(i.name)}</option>`).join("")}</select>`:esc(x.i?x.i.name:x.name||x.text)}${x.err?`<div class="warn">${esc(x.err)}</div>`:`<div class="mut">${x.i?esc(amountText(x.i,x.q)):"kézzel beírva"}</div>`}</div>${x.err?"":`<b>${kc(x.kcal)}</b>`}</div>`;
 function quickHtml(){
-  const items=quickItems();
-  if(!items.length)return "";
-  const rows=items.map(x=>`<div class="row"><div class="grow">${x.found&&x.found.length>1?`<select data-quick="${x.k}" aria-label="Melyik?">${x.found.map(i=>`<option value="${i.id}" ${i.id===x.i.id?"selected":""}>${esc(i.name)}</option>`).join("")}</select>`:esc(x.i?x.i.name:x.name||x.text)}${x.err?`<div class="warn">${esc(x.err)}</div>`:`<div class="mut">${x.i?esc(amountText(x.i,x.q)):"kézzel beírva"}</div>`}</div>${x.err?"":`<b>${kc(x.kcal)}</b>`}</div>`).join("");
+  const items=quickItems(), t=typedRows();
+  if(!items.length&&!t)return "";
+  const rows=(t?items.slice(0,-1):items).map(quickRow).join("")+(t?t.html:"");
+  if(t&&!t.sure)return rows;
   return rows+`<div class="row"><div class="grow"><b>Összesen</b></div><b>${kc(items.reduce((s,x)=>s+(x.err?0:x.kcal),0))}</b></div><div class="btns"><button class="p">Hozzáadás</button></div>`;
 }
 function addQuick(){
