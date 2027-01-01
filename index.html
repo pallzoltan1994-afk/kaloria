@@ -97,6 +97,11 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2
 .chev{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:22px;font-weight:600;background:var(--soft)}
 .box{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
 .aiimg{display:block;max-width:100%;max-height:220px;margin:12px auto;border-radius:14px}
+.chefbtn{margin:0 0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+button.chip{min-height:40px;padding:6px 14px;font-size:14px}
+button.chip.on{background:var(--acc);color:var(--accink)}
+.steps{margin:10px 0 0;padding-left:20px;line-height:1.5}
 .fatrow{display:flex;align-items:center;gap:12px;margin-top:14px;font-weight:700}
 .batch{background:var(--bg);border-radius:16px;padding:0 14px 14px;margin-top:12px}
 .bhead{display:flex;justify-content:space-between;gap:8px;padding:12px 0 8px;margin-bottom:10px;border-bottom:1px solid var(--line);font-weight:700}
@@ -502,18 +507,11 @@ function shrink(file){return new Promise((ok,fail)=>{
   img.onerror=()=>{URL.revokeObjectURL(url);fail()};
   img.src=url;
 })}
-async function askClaude(text,photo){
-  const content=[];
-  if(photo)content.push({type:"image",source:{type:"base64",media_type:"image/jpeg",data:photo.split(",")[1]}});
-  content.push({type:"text",text:text||"Mi ez az étel, és kb. hány kalória?"});
-  const item={type:"object",additionalProperties:false,required:["name","grams","kcal"],properties:{name:{type:"string"},grams:{type:"number"},kcal:{type:"number"}}};
+async function callClaude(system,content,schema,effort){
   let res;
   try{res=await fetch("https://api.anthropic.com/v1/messages",{method:"POST",
     headers:{"content-type":"application/json","x-api-key":aiKey(),"anthropic-version":"2026-10-21","anthropic-dangerous-direct-browser-access":"true"},
-    body:JSON.stringify({model:"claude-haiku-5-5",max_tokens:4000,
-      system:"Kalóriabecslő vagy egy magyar nyelvű naplóappban. Az étel lehet romániai magyar (erdélyi) konyha is. Minden ételhez adj rövid magyar nevet, a megevett adag súlyát grammban (ha nem ismert, 0) és a teljes adag kalóriáját egész számként. Ha a felhasználó megad mennyiséget, azt használd. A note egyetlen rövid magyar mondat arról, mit feltételeztél. Ha nincs felismerhető étel, az items legyen üres, és a note mondja el, miért.",
-      messages:[{role:"user",content}],
-      output_config:{effort:"low",format:{type:"json_schema",schema:{type:"object",additionalProperties:false,required:["items","note"],properties:{items:{type:"array",items:item},note:{type:"string"}}}}}})});
+    body:JSON.stringify({model:"claude-haiku-5-5",max_tokens:8000,system,messages:[{role:"user",content}],output_config:{effort,format:{type:"json_schema",schema}}})});
   }catch(e){throw new Error("Nem sikerült elérni Claude-ot. Van internet?")}
   const data=await res.json().catch(()=>null);
   if(!res.ok){
@@ -526,7 +524,49 @@ async function askClaude(text,photo){
   if(data?.stop_reason!=="end_turn")throw new Error("Nem jött használható válasz, próbáld újra.");
   try{return JSON.parse(data.content.find(b=>b.type==="text").text)}catch(e){throw new Error("Nem jött használható válasz, próbáld újra.")}
 }
-document.addEventListener("input",e=>{
+/* Séma-segéd: minden mező kötelező, más nem lehet. */
+const obj=p=>({type:"object",additionalProperties:false,required:Object.keys(p),properties:p});
+const STR={type:"string"}, NUM={type:"number"}, arr=items=>({type:"array",items});
+function askClaude(text,photo){
+  const content=[];
+  if(photo)content.push({type:"image",source:{type:"base64",media_type:"image/jpeg",data:photo.split(",")[1]}});
+  content.push({type:"text",text:text||"Mi ez az étel, és kb. hány kalória?"});
+  return callClaude("Kalóriabecslő vagy egy magyar nyelvű naplóappban. Az étel lehet romániai magyar (erdélyi) konyha is. Minden ételhez adj rövid magyar nevet, a megevett adag súlyát grammban (ha nem ismert, 0) és a teljes adag kalóriáját egész számként. Ha a felhasználó megad mennyiséget, azt használd. A note egyetlen rövid magyar mondat arról, mit feltételeztél. Ha nincs felismerhető étel, az items legyen üres, és a note mondja el, miért.",
+    content,obj({items:arr(obj({name:STR,grams:NUM,kcal:NUM})),note:STR}),"low");
+}
+
+/* ---- Mit főzzek? ---- */
+let chef={open:false,have:{},extra:"",days:3,busy:false,ideas:null,error:""};
+function askChef(){
+  const have=list("ings").filter(i=>chef.have[i.id]).map(i=>`ref=${i.id} | ${i.name} | ${i.kcal} kcal / ${i.type==="unit"?"1 db":"100 "+i.type} | egység: ${i.type==="unit"?"db":i.type}`);
+  const goal=goals[who]||0;
+  const text=`Itthon van a listámról:\n${have.join("\n")||"(semmit nem jelöltem)"}\nMég van itthon: ${chef.extra.trim()||"-"}\nAdagok száma: ${chef.days} (egy embernek, ${chef.days} napra).${goal?`\nNapi kalóriakeretem: ${goal} kcal.`:""}`;
+  const ing=obj({ref:STR,name:STR,amount:NUM,unit:{type:"string",enum:["g","ml","db"]},kcal100:NUM});
+  return callClaude("Egyszerű, fogyókúrás recepteket ajánlasz magyarul egy romániai magyar (erdélyi) embernek, aki magának főz. Pontosan 3 különböző ötletet adj. Szabályok: olaj, zsír és vaj nélkül készüljön; csak sovány hús; kevés kalória, laktató; kevés lépés; a megadott adagszámra szóljon, jól elálljon a hűtőben és dobozban elvihető legyen. Elsősorban abból főzz, ami itthon van; só, fűszer, víz alap. Legfeljebb 2-3 hiányzó dolgot kérhetsz. Az ingredients mennyiségei az ÖSSZES adagra vonatkozó nyers súlyok. Ha az alapanyag a listáról való, a ref legyen pontosan a megadott ref, az egység a megadott egység; különben a ref legyen üres. A kcal100 100 g-ra vagy 100 ml-re, db egységnél 1 darabra vonatkozik. A steps 3-6 rövid mondat, természetes magyarsággal. A fűszereket ne sorold az ingredients közé, a steps-ben említsd.",
+    [{type:"text",text}],obj({ideas:arr(obj({name:STR,ingredients:arr(ing),steps:arr(STR)}))}),"medium");
+}
+/* A saját alapanyag csak akkor számít egyezésnek, ha az egység is stimmel. */
+function chefMatch(x){
+  const i=(x.ref&&get("ings",x.ref))||list("ings").find(y=>plain(y.name)===plain(x.name));
+  return i&&(i.type==="unit")===(x.unit==="db")?i:null;
+}
+const chefKcal=r=>r.ingredients.reduce((sum,x)=>{const i=chefMatch(x);return sum+(i?kcalOf(i,x.amount):x.unit==="db"?x.kcal100*x.amount:x.kcal100*x.amount/100)},0);
+function chefCard(){
+  if(!chef.open)return `<div class="btns chefbtn"><button data-act="chefToggle">🍳 Mit főzzek?</button></div>`;
+  let h=`<div class="card" id="chefBox"><h2>🍳 Mit főzzek?</h2>`;
+  if(!aiKey())return h+`<div class="mut">Ehhez egyszer be kell írnod az API-kulcsot ezen a telefonon.</div><div class="btns"><button class="p" data-go="save">Beállítás megnyitása</button><button data-act="chefToggle">Mégse</button></div></div>`;
+  h+=`<div class="mut">Koppints arra, ami van itthon.</div><div class="chips">${list("ings").map(i=>`<button class="chip ${chef.have[i.id]?"on":""}" data-act="chefHave" data-id="${i.id}">${esc(i.name)}</button>`).join("")}</div>
+  <label class="f">Még van itthon</label><input id="chefExtra" placeholder="pl. cukkini, hagyma, csirkemell" value="${esc(chef.extra)}">
+  <label class="f">Hány napra?</label><div class="chips">${[1,2,3].map(n=>`<button class="chip ${chef.days===n?"on":""}" data-act="chefDays" data-n="${n}">${n} nap</button>`).join("")}</div>
+  <div class="btns"><button class="p" data-act="chefAsk" ${chef.busy?"disabled":""}>${chef.busy?"Gondolkodom…":chef.ideas?"Másik ötleteket kérek":"Ötleteket kérek"}</button><button data-act="chefToggle">Bezárás</button></div>`;
+  if(chef.error)h+=`<div class="warn">${esc(chef.error)}</div>`;
+  if(chef.ideas)h+=chef.ideas.map((r,n)=>`<div class="box"><h2>${esc(r.name)}</h2><div class="burn">kb. ${kc(chefKcal(r)/chef.asked)} / adag · ${chef.asked} adag</div>
+    ${r.ingredients.map(x=>`<div class="row"><div class="grow">${esc(x.name)}${chefMatch(x)?"":`<span class="mut"> · nincs a listádon</span>`}</div><b>${fmt(x.amount)} ${esc(x.unit)}</b></div>`).join("")}
+    <ol class="steps">${r.steps.map(t=>`<li>${esc(t)}</li>`).join("")}</ol>
+    <div class="btns"><button class="p" data-act="chefUse" data-n="${n}">Ezt főzöm</button></div></div>`).join("");
+  return h+`</div>`;
+}
+document.addEventListener("input",e=>{if(e.target.id==="chefExtra")chef.extra=e.target.value});document.addEventListener("input",e=>{
   if(e.target.id==="aiText")ai.text=e.target.value;
   else if(e.target.dataset.aikcal!==undefined)ai.items[e.target.dataset.aikcal].kcal=e.target.value;
 });
@@ -622,8 +662,9 @@ const views={
 calc(){
   const uses={};list("meals").forEach(m=>Object.keys(m.items).forEach(id=>uses[id]=(uses[id]||0)+1));
   const all=list("ings").sort((a,b)=>(b.id in draft.items)-(a.id in draft.items)||(uses[b.id]||0)-(uses[a.id]||0));
-  if(!all.length)return `<h1>Főzés</h1><div class="card">Még nincs alapanyag. Előbb vedd fel őket az <b>Alapanyag</b> fülön.<div class="btns"><button class="p" data-go="ings">Alapanyag felvétele</button></div></div>`;
+  if(!all.length)return `<h1>Főzés</h1>${chefCard()}<div class="card">Még nincs alapanyag. Előbb vedd fel őket az <b>Alapanyag</b> fülön.<div class="btns"><button class="p" data-go="ings">Alapanyag felvétele</button></div></div>`;
   return `<div class="total"><span>Összesen</span><b id="total"></b></div>
+  ${chefCard()}
   <div class="card"><input id="search" placeholder="Keresés…" value="${esc(query)}">
   <div id="rows">${all.map((i,n)=>itemRow(i,i.id in draft.items,colorOf(n))).join("")}</div></div>
   <div class="card"><h2>Kész kaja lemérése</h2>${weighHtml(draft)}</div>
@@ -814,6 +855,34 @@ const acts={
     const grp=rows.length>1?uid():undefined;
     for(const x of rows)log.push({id:uid(),who,day:today(),name:x.name,g:x.grams,kcal:num(x.kcal),...(grp?{grp}:{})});
     store(LKEY,log);ai=aiEmpty();redraw();toast("Beírva a mai napodhoz");
+  },
+  chefToggle(){chef.open=!chef.open;redraw()},
+  chefHave(d){chef.have[d.id]=!chef.have[d.id];redraw()},
+  chefDays(d){chef.days=+d.n;redraw()},
+  async chefAsk(){
+    if(chef.busy)return;
+    if(!Object.values(chef.have).some(Boolean)&&!chef.extra.trim())return alert("Jelöld be vagy írd be, mi van itthon.");
+    const days=chef.days;chef.busy=true;chef.error="";chef.ideas=null;redraw();
+    try{const r=await askChef();chef.ideas=r.ideas.slice(0,3);chef.asked=days}catch(e){chef.error=e.message}
+    chef.busy=false;
+    if($("#chefBox"))redraw();
+  },
+  chefUse(d){
+    const r=chef.ideas[d.n], missing=r.ingredients.filter(x=>!chefMatch(x)&&!list("ings").some(y=>plain(y.name)===plain(x.name)));
+    if(Object.keys(draft.items).length&&!confirm("A Főzés fülön lévő, el nem mentett összeállítás elvész. Folytatod?"))return;
+    if(missing.length&&!confirm("Ezeket felveszem az alapanyagok közé, becsült kalóriával:\n"+missing.map(x=>x.name+": "+Math.round(x.kcal100)+" kcal / "+(x.unit==="db"?"1 db":"100 "+x.unit)).join("\n")))return;
+    const items={};
+    for(const x of r.ingredients){
+      let i=chefMatch(x);
+      if(!i){
+        const same=list("ings").find(y=>plain(y.name)===plain(x.name));
+        if(same){items[same.id]="";continue}
+        i={id:uid(),name:x.name,type:x.unit==="db"?"unit":x.unit,kcal:Math.max(0,Math.round(x.kcal100)||0),...(x.unit==="db"?{unit:"db"}:{})};
+        put("ings",i);
+      }
+      items[i.id]=String(x.amount).replace(".",",");
+    }
+    draft={items,name:r.name,id:null,pot:"",weight:"",portion:""};saveDraft();chef.open=false;query="";render();$("#view").scrollTo(0,0);toast("Bepipáltam, írd át a valódi súlyokat");
   },
   aiForgetKey(){if(confirm("Törlöd a kulcsot erről a telefonról?")){localStorage.removeItem(AIKEY);redraw()}},
   toggleEat(){ai=aiEmpty();quickText="";quickChoice={};showEat=!showEat;showMove=false;eatId=null;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
