@@ -665,8 +665,9 @@ calc(){
   if(!all.length)return `<h1>Főzés</h1>${chefCard()}<div class="card">Még nincs alapanyag. Előbb vedd fel őket az <b>Alapanyag</b> fülön.<div class="btns"><button class="p" data-go="ings">Alapanyag felvétele</button></div></div>`;
   return `<div class="total"><span>Összesen</span><b id="total"></b></div>
   ${chefCard()}
-  <div class="card"><input id="search" placeholder="Keresés…" value="${esc(query)}">
-  <div id="rows">${all.map((i,n)=>itemRow(i,i.id in draft.items,colorOf(n))).join("")}</div></div>
+  <div class="card"><input id="search" placeholder="Keresd meg, mi kell bele…" value="${esc(query)}">
+  <div id="rows">${all.map((i,n)=>itemRow(i,i.id in draft.items,colorOf(n))).join("")}</div>
+  <div class="links" id="allBox"><button class="small" data-act="toggleAll">${allIngs?"▲ Összecsukás":"▼ Mind mutatása ("+all.length+")"}</button></div></div>
   <div class="card"><h2>Kész kaja lemérése</h2>${weighHtml(draft)}</div>
   <div class="card"><h2>${draft.id?"Kaja módosítása":"Mentés kajaként"}</h2>
   <input id="mname" placeholder="Kaja neve" value="${esc(draft.name)}">
@@ -756,7 +757,12 @@ function render(){
 }
 /* Kereséshez: kisbetű, ékezet nélkül (a "turo" is megtalálja a "Túró"-t). */
 const plain=t=>t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").trim();
-function filter(){document.querySelectorAll("#rows .row").forEach(r=>r.style.display=plain(r.dataset.name).includes(plain(query))?"":"none")}
+let allIngs=false;
+function filter(){
+  const q=plain(query), folded=tab==="calc"&&!allIngs&&!q;
+  document.querySelectorAll("#rows .row").forEach(r=>r.style.display=(folded?r.querySelector("input[data-check]")?.checked:plain(r.dataset.name).includes(q))?"":"none");
+  if($("#allBox"))$("#allBox").style.display=q?"none":"";
+}
 /* Alapanyag-kereső: koppintáskor a mező a lap tetejére görög, így a találatok a billentyűzet fölött vannak.
    Semmit nem tüntetünk el gépelés közben, mert attól iPhone-on üres (fekete) lett a képernyő. */
 function liftSearch(){
@@ -782,7 +788,7 @@ function numbers(){
   if($("#total")){const t=totalOf(draft.items);$("#total").textContent=kc(t);if($("#res"))$("#res").innerHTML=weighResult(draft,t)}
   if($("#ttotal")){const t=totalOf(temp.items);$("#ttotal").textContent=kc(t);$("#res").innerHTML=weighResult(temp,t)}
 }
-function go(t){$("#view").classList.remove("searching");editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";ai=aiEmpty();render();$("#view").scrollTo(0,0)}
+function go(t){$("#view").classList.remove("searching");editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;allIngs=false;showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";ai=aiEmpty();render();$("#view").scrollTo(0,0)}
 function openIt(id){
   cooking=false;
   if(openMeal===id){openMeal=temp=null}else{openMeal=id;const m=get("meals",id);temp={items:asText((m.pending||m).items),pot:m.pending?.pot||"",weight:"",portion:"",...fatState(m)}}
@@ -856,6 +862,7 @@ const acts={
     for(const x of rows)log.push({id:uid(),who,day:today(),name:x.name,g:x.grams,kcal:num(x.kcal),...(grp?{grp}:{})});
     store(LKEY,log);ai=aiEmpty();redraw();toast("Beírva a mai napodhoz");
   },
+  toggleAll(){allIngs=!allIngs;redraw()},
   chefToggle(){chef.open=!chef.open;redraw()},
   chefHave(d){chef.have[d.id]=!chef.have[d.id];redraw()},
   chefDays(d){chef.days=+d.n;redraw()},
@@ -1003,6 +1010,7 @@ document.addEventListener("change",e=>{
     saveDraft();
     const row=t.closest(".row");
     row.outerHTML=itemRow(i,t.checked,row.style.getPropertyValue("--c"));
+    if(tab==="calc"&&t.checked&&query){query="";if($("#search"))$("#search").value=""}
     filter();numbers();
   }else if(t.dataset.usel){
     const s=tab==="calc"?draft:temp;s.box[t.dataset.usel]=!!t.value;if(tab==="calc")saveDraft();
