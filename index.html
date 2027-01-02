@@ -97,6 +97,7 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2
 .chev{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:22px;font-weight:600;background:var(--soft)}
 .box{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
 .aiimg{display:block;max-width:100%;max-height:220px;margin:12px auto;border-radius:14px}
+.daypick{justify-content:center;margin:0 0 10px}
 .chefbtn{margin:0 0 12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 button.chip{min-height:40px;padding:6px 14px;font-size:14px}
@@ -207,11 +208,23 @@ if(!load("kaloria-rutin-alap",false)){
       routines.push({id:person.toLowerCase()+key,who:person,icon,name,kcal,times:person==="Zozo"&&key==="kave"?2:1});
   saveRoutines();store("kaloria-rutin-alap",true);
 }
+/* Melyik napra írunk: alapból ma, de előre (holnapra) vagy visszamenőleg is lehet. Üres = ma. */
+let logDay="";
+const addDay=()=>logDay||today();
+const dayShift=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.toLocaleDateString("sv")};
+const dateText=day=>new Date(day+"T12:00").toLocaleDateString("hu-HU",{month:"short",day:"numeric"});
+const dayWord=()=>addDay()===today()?"ma":addDay()===dayShift(1)?"holnap":dateText(addDay());
+const dayTitleWord=()=>addDay()===today()?"mai napja":addDay()===dayShift(1)?"holnapi napja":"napja: "+dateText(addDay());
+const wrote=()=>addDay()===today()?"Beírva a mai napodhoz":"Beírva: "+dayWord();
+function dayPicker(){
+  const cur=addDay(), chip=(day,text)=>`<button class="chip ${cur===day?"on":""}" data-act="setDay" data-day="${day}">${text}</button>`;
+  return `<div class="chips daypick">${chip(today(),"Ma")}${chip(dayShift(1),"Holnap")}${cur!==today()&&cur!==dayShift(1)?chip(cur,dateText(cur)):""}</div>`;
+}
 function routineButtons(){
   const mine=routines.filter(r=>r.who===who);
   if(!mine.length)return "";
   return `<div class="card"><h2>Napi rutinok</h2><div class="routines">${mine.map(r=>{
-    const n=log.filter(x=>x.r===r.id&&x.day===today()&&whoOf(x)===who).length, done=n>=r.times;
+    const n=log.filter(x=>x.r===r.id&&x.day===addDay()&&whoOf(x)===who).length, done=n>=r.times;
     return `<div class="rwrap"><button class="routine ${done?"done":""}" data-act="tap" data-id="${r.id}"><span>${esc(r.icon)}</span>${esc(r.name)}<small>${done?"✓ ":""}${n} / ${r.times}</small></button>${n?`<button class="undo" data-act="undoTap" data-id="${r.id}" aria-label="Egy ${esc(r.name)} visszavonása">✕</button>`:""}</div>`;
   }).join("")}</div></div>`;
 }
@@ -337,7 +350,7 @@ function moveForm(){
   <div class="mut">A kerethez ${pctOf()}% adódik (a Beállításban állítható).</div>
   <div class="btns"><button class="p">Hozzáadás</button></div></form>`;
 }
-function addMove(name,kcal){log.push({id:uid(),who,day:today(),name,g:0,kcal,move:true});store(LKEY,log);showMove=false;render();toast(name+" hozzáadva")}
+function addMove(name,kcal){log.push({id:uid(),who,day:addDay(),name,g:0,kcal,move:true});store(LKEY,log);showMove=false;render();toast(name+" hozzáadva")}
 /* Amit nem főzünk meg, csak megeszünk: alapanyag egyenesen a mai napba. */
 let showEat=false, eatId=null, eatBox=false;
 /* Gyorsbeírás: "3 tojás, 45 g házi kolbász" -> alapanyagok és mennyiségek. Ékezet és rag nélkül is felismeri. */
@@ -440,7 +453,7 @@ function addQuick(){
   if(!items.length)return;
   if(items.some(x=>x.err))return alert("Javítsd a pirossal jelölt tételt.");
   const grp=items.length>1?uid():undefined, from=log.length;
-  items.forEach(x=>log.push(x.i?{id:uid(),who,day:today(),name:x.i.name,g:x.q,kcal:x.kcal,ing:x.i.id,amt:amountText(x.i,x.q)}:{id:uid(),who,day:today(),name:x.name,g:0,kcal:x.kcal,amt:"kézzel beírva"}));
+  items.forEach(x=>log.push(x.i?{id:uid(),who,day:addDay(),name:x.i.name,g:x.q,kcal:x.kcal,ing:x.i.id,amt:amountText(x.i,x.q)}:{id:uid(),who,day:addDay(),name:x.name,g:0,kcal:x.kcal,amt:"kézzel beírva"}));
   if(grp)log.slice(from).forEach(x=>x.grp=grp);
   store(LKEY,log);
   quickText="";quickChoice={};showEat=false;
@@ -470,7 +483,7 @@ function addEaten(f){
   if(!i)return addQuick();
   const q=eatAmount(i,f.elements.q.value);
   if(!(q>0))return alert("Írd be, mennyit ettél.");
-  log.push({id:uid(),who,day:today(),name:i.name,g:q,kcal:kcalOf(i,q),ing:i.id,amt:amountText(i,q)});store(LKEY,log);
+  log.push({id:uid(),who,day:addDay(),name:i.name,g:q,kcal:kcalOf(i,q),ing:i.id,amt:amountText(i,q)});store(LKEY,log);
   showEat=false;eatId=null;render();toast(i.name+" hozzáadva");
 }
 document.addEventListener("input",e=>{
@@ -496,7 +509,7 @@ function aiForm(){
   if(ai.items){
     h+=ai.items.map((x,n)=>`<div class="row"><div class="grow">${esc(x.name)}<div class="mut">${x.grams?"kb. "+fmt(x.grams)+" g":""}</div></div><input class="qty" data-aikcal="${n}" inputmode="numeric" value="${esc(x.kcal)}"><span class="mut">kcal</span></div>`).join("");
     if(ai.note)h+=`<div class="mut">${esc(ai.note)}</div>`;
-    if(ai.items.length)h+=`<div class="btns"><button class="p" data-act="aiSave">Beírom a mai napomhoz</button></div>`;
+    if(ai.items.length)h+=`<div class="btns"><button class="p" data-act="aiSave">Beírom (${dayWord()})</button></div>`;
   }
   return h+`</div>`;
 }
@@ -578,11 +591,11 @@ document.addEventListener("change",async e=>{
 });
 function todayHtml(){
   const goal=goals[who]||0;
-  const t=log.filter(x=>x.day===today()&&whoOf(x)===who), eaten=eatenOf(t), bonus=bonusOf(t), limit=goal?goal+bonus:0, round=n=>Math.round(n).toLocaleString("hu-HU");
+  const t=log.filter(x=>x.day===addDay()&&whoOf(x)===who), eaten=eatenOf(t), bonus=bonusOf(t), limit=goal?goal+bonus:0, round=n=>Math.round(n).toLocaleString("hu-HU");
   const left=limit-eaten, over=goal&&left<0, part=goal?Math.min(1,eaten/limit):0, C=2*Math.PI*52;
   const A=C*.75, arc=(cls,len)=>`<circle cx="60" cy="60" r="52" class="${cls}" stroke-dasharray="${len} ${C}" transform="rotate(135 60 60)"/>`;
   const ring=`<svg viewBox="0 0 120 120" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2fbf6e"/><stop offset="1" stop-color="#8af0b4"/></linearGradient></defs>${arc("track",A)}${part?arc("fill",part*A):""}</svg>`;
-  return `<div class="card day ${over?"over":""}"><h2>${who} mai napja</h2>
+  return `<div class="card day ${over?"over":""}"><h2>${who} ${dayTitleWord()}</h2>${dayPicker()}
   <div class="dayrow"><div><b>${round(eaten)}</b><span class="mut">elfogyasztva</span></div>
   <div class="ring">${ring}<div class="mid"><b>${goal?round(Math.abs(left)):"–"}</b><span class="mut">${!goal?"nincs keret":over?"kcal túllépés":"kcal fér még"}</span></div></div>
   <div><b>${goal?round(limit):"–"}</b><span class="mut">napi keret</span>${bonus?`<span class="burn">🏃 +${round(bonus)}</span>`:""}</div></div>
@@ -616,8 +629,9 @@ function calendarView(){
   let cells="<span></span>".repeat(offset), logged=0, good=0;
   for(let d=1;d<=days;d++){
     const day=iso(d), list_=of(day), eaten=eatenOf(list_), moved=list_.some(x=>x.move), state=!eaten?"":!goal?"any":eaten<=goal+bonusOf(list_)?"ok":"bad";
-    if(eaten)logged++;
-    if(state==="ok")good++;
+    const future=day>today();
+    if(eaten&&!future)logged++;
+    if(state==="ok"&&!future)good++;
     cells+=`<button class="cday ${day===calDay?"sel":""} ${day===today()?"now":""}" data-act="calDay" data-day="${day}">${d}${meas.some(x=>whoOf(x)===who&&x.day===day)?`<em>⚖️</em>`:""}${moved?`<em class="left">🏃</em>`:""}<i class="${state}">${state==="ok"?"✓":state==="bad"?"!":state?"•":""}</i></button>`;
   }
   const rows=of(calDay), total=eatenOf(rows), extra=bonusOf(rows);
@@ -632,7 +646,7 @@ function calendarView(){
   <div class="card"><div class="month"><button data-act="calPrev" aria-label="Előző hónap">‹</button><b>${title}</b><button data-act="calNext" aria-label="Következő hónap">›</button></div>
   <div class="cal">${["H","K","Sze","Cs","P","Szo","V"].map(n=>`<span class="mut">${n}</span>`).join("")}${cells}</div>
   <div class="stats"><div><span class="mut">Beírt napok</span><b>${logged}</b></div><div><span class="mut">Kereten belül</span><b>${goal?good+" / "+logged:"–"}</b></div><div><span class="mut">Súly</span><b>${weight}</b></div></div></div>
-  ${calDay?`<div class="card"><h2>${dayTitle}</h2>${measLine}${rows.length?logList(rows,false)+`<div class="row"><div class="grow"><b>Elfogyasztva</b>${goal?`<div class="mut">keret: ${kc(goal)}${extra?" + "+kc(extra)+" mozgás":""}</div>`:""}</div><b>${kc(total)}</b></div>`:`<div class="mut">Erre a napra nincs beírva semmi.</div>`}</div>`:""}`;
+  ${calDay?`<div class="card"><h2>${dayTitle}</h2><div class="btns"><button class="p" data-act="writeDay">✏️ Erre a napra írok</button></div>${measLine}${rows.length?logList(rows,false)+`<div class="row"><div class="grow"><b>Elfogyasztva</b>${goal?`<div class="mut">keret: ${kc(goal)}${extra?" + "+kc(extra)+" mozgás":""}</div>`:""}</div><b>${kc(total)}</b></div>`:`<div class="mut">Erre a napra nincs beírva semmi.</div>`}</div>`:""}`;
 }
 function shiftMonth(step){const [y,m]=calMonth.split("-").map(Number);calMonth=new Date(y,m-1+step,1).toLocaleDateString("sv").slice(0,7);calDay="";render()}
 
@@ -838,9 +852,9 @@ const acts={
     if(!g)return alert("Írd be, hány grammot veszel ki.");
     if(g>b.net)return alert("Ez több, mint az egész adag ("+fmt(b.net)+" g).");
     const kcal=b.kcal/b.net*g;
-    log.push({id:uid(),who,day:today(),name:m.name,g,kcal});store(LKEY,log);
+    log.push({id:uid(),who,day:addDay(),name:m.name,g,kcal});store(LKEY,log);
     render();
-    const out=$("#take-"+d.id);out.innerHTML=`✅ Beírva: ${fmt(g)} g = <b>${kc(kcal)}</b>`;out.scrollIntoView({block:"center"});toast("Beírva a mai napodhoz");
+    const out=$("#take-"+d.id);out.innerHTML=`✅ Beírva: ${fmt(g)} g = <b>${kc(kcal)}</b>`;out.scrollIntoView({block:"center"});toast(wrote());
   },
 
   toggleAi(){const open=!ai.open;ai=aiEmpty();ai.open=open;showEat=showMove=false;eatId=null;redraw()},
@@ -859,8 +873,8 @@ const acts={
     const rows=ai.items.filter(x=>num(x.kcal)>0);
     if(!rows.length)return alert("Írd be a kalóriát.");
     const grp=rows.length>1?uid():undefined;
-    for(const x of rows)log.push({id:uid(),who,day:today(),name:x.name,g:x.grams,kcal:num(x.kcal),...(grp?{grp}:{})});
-    store(LKEY,log);ai=aiEmpty();redraw();toast("Beírva a mai napodhoz");
+    for(const x of rows)log.push({id:uid(),who,day:addDay(),name:x.name,g:x.grams,kcal:num(x.kcal),...(grp?{grp}:{})});
+    store(LKEY,log);ai=aiEmpty();redraw();toast(wrote());
   },
   toggleAll(){allIngs=!allIngs;redraw()},
   chefToggle(){chef.open=!chef.open;redraw()},
@@ -912,12 +926,12 @@ const acts={
   person(d){ai=aiEmpty();who=d.name;showLog=false;showMove=showEat=false;eatId=null;quickText="";quickChoice={};store("kaloria-szemely",who);render()},
   delMeas(d){if(!confirm("Törlöd ezt a mérést?"))return;meas=meas.filter(x=>x.id!==d.id);store("kaloria-meresek",meas);render()},
   tap(d){
-    const r=routines.find(x=>x.id===d.id), n=log.filter(x=>x.r===r.id&&x.day===today()&&whoOf(x)===who).length;
+    const r=routines.find(x=>x.id===d.id), n=log.filter(x=>x.r===r.id&&x.day===addDay()&&whoOf(x)===who).length;
     if(n>=r.times&&!confirm("A mai adag már megvan. Beírsz még egyet?"))return;
-    log.push({id:uid(),who,day:today(),name:r.name,g:0,kcal:r.kcal,r:r.id});store(LKEY,log);render();toast(r.name+" beírva");
+    log.push({id:uid(),who,day:addDay(),name:r.name,g:0,kcal:r.kcal,r:r.id});store(LKEY,log);render();toast(r.name+" beírva");
   },
   undoTap(d){
-    const last=log.map((x,i)=>x.r===d.id&&x.day===today()&&whoOf(x)===who?i:-1).filter(i=>i>=0).pop();
+    const last=log.map((x,i)=>x.r===d.id&&x.day===addDay()&&whoOf(x)===who?i:-1).filter(i=>i>=0).pop();
     if(last===undefined)return;
     log.splice(last,1);store(LKEY,log);render();toast("Visszavonva");
   },
@@ -929,7 +943,9 @@ const acts={
     const m=get("meals",openMeal);
     put("meals",withBatches(m,batchesOf(m).filter(x=>x.id!==d.id)));render();
   },
-  calendar(){calendar=true;calDay=today();calMonth=calDay.slice(0,7);render();$("#view").scrollTo(0,0)},
+  setDay(d){logDay=d.day===today()?"":d.day;showLog=false;redraw()},
+  writeDay(){logDay=calDay===today()?"":calDay;calendar=false;showLog=false;render();$("#view").scrollTo(0,0)},
+  calendar(){calendar=true;calDay=addDay();calMonth=calDay.slice(0,7);render();$("#view").scrollTo(0,0)},
   calClose(){calendar=false;render();$("#view").scrollTo(0,0)},
   calPrev(){shiftMonth(-1)},
   calNext(){shiftMonth(1)},
