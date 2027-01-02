@@ -98,6 +98,7 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2
 .box{border-top:1px solid var(--line);margin-top:16px;padding-top:16px}
 .aiimg{display:block;max-width:100%;max-height:220px;margin:12px auto;border-radius:14px}
 .daypick{justify-content:center;margin:0 0 10px}
+.total small{display:block;font-size:13px;font-weight:600;color:var(--mut)}
 .chefbtn{margin:0 0 12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 button.chip{min-height:40px;padding:6px 14px;font-size:14px}
@@ -677,11 +678,14 @@ calc(){
   const uses={};list("meals").forEach(m=>Object.keys(m.items).forEach(id=>uses[id]=(uses[id]||0)+1));
   const all=list("ings").sort((a,b)=>(b.id in draft.items)-(a.id in draft.items)||(uses[b.id]||0)-(uses[a.id]||0));
   if(!all.length)return `<h1>Főzés</h1>${chefCard()}<div class="card">Még nincs alapanyag. Előbb vedd fel őket az <b>Alapanyag</b> fülön.<div class="btns"><button class="p" data-go="ings">Alapanyag felvétele</button></div></div>`;
-  return `<div class="total"><span>Összesen</span><b id="total"></b></div>
+  return `<div class="total"><span>Összesen<small id="left"></small></span><b id="total"></b></div>
   ${chefCard()}
   <div class="card"><input id="search" placeholder="Keresd meg, mi kell bele…" value="${esc(query)}">
   <div id="rows">${all.map((i,n)=>itemRow(i,i.id in draft.items,colorOf(n))).join("")}</div>
   <div class="links" id="allBox"><button class="small" data-act="toggleAll">${allIngs?"▲ Összecsukás":"▼ Mind mutatása ("+all.length+")"}</button></div></div>
+  <div class="card"><h2>🍽️ Megeszem egyben</h2><div class="mut">Nem kell lemérni: az egész adag bekerül a naplóba.</div>${dayPicker()}
+  <label class="f">Név, ha gyakran eszed (nem kötelező)</label><input id="ename" placeholder="pl. reggeli saláta" value="${esc(draft.name)}">
+  <div class="btns"><button class="p" data-act="eatDraft">Megeszem</button></div></div>
   <div class="card"><h2>Kész kaja lemérése</h2>${weighHtml(draft)}</div>
   <div class="card"><h2>${draft.id?"Kaja módosítása":"Mentés kajaként"}</h2>
   <input id="mname" placeholder="Kaja neve" value="${esc(draft.name)}">
@@ -698,13 +702,13 @@ meals(){
     const open=openMeal===m.id, color=colorOf(n);
     let h=`<div class="card meal" style="--c:${color}"><div class="row tap" data-open="${m.id}"><span class="ico" aria-hidden="true">${["🍲","🥗","🍝","🍛","🥘"][n%5]}</span><div class="grow"><b>${esc(m.name)}</b>
     ${m.pending?`<div class="burn">⏳ Még nincs lemérve</div>`:batchesOf(m).length?`<div class="mut">Elmentett főzés: ${batchesOf(m).length} db</div>`:""}</div>
-    <div class="kcal">${kc(totalOf(m.items))}</div><span class="chev" aria-hidden="true">${open?"−":"+"}</span></div>`;
+    <div class="kcal">${kc(totalOf(m.items))}</div><span class="chev" aria-hidden="true">${open?"−":"+"}</span></div>${m.whole?`<div class="btns"><button class="p" data-act="eatMeal" data-id="${m.id}" data-day="${today()}">🍽️ Megettem ma</button><button data-act="eatMeal" data-id="${m.id}" data-day="${dayShift(1)}">Holnapra</button>${addDay()!==today()&&addDay()!==dayShift(1)?`<button data-act="eatMeal" data-id="${m.id}" data-day="${addDay()}">${dateText(addDay())}</button>`:""}</div>`:""}`;
     if(open){
       if(m.pending)h+=`<div class="box"><h2>⏳ Megsült? Mérd le</h2><div class="row"><div class="grow">Belement összesen</div><b id="ttotal"></b></div>${weighHtml(temp)}
       <div class="btns"><button class="p" data-act="cooked">Súly mentése</button><button class="d" data-act="dropPending">Elvetem</button></div></div>`;
-      h+=`<div class="box take"><h2>Kiveszek belőle</h2>${takeHtml(m)}</div>
+      h+=`${m.whole?"":`<div class="box take"><h2>Kiveszek belőle</h2>${takeHtml(m)}</div>`}
       <div class="box need"><h2>Miből mennyi kell</h2>${Object.entries(m.items).map(([id,q])=>{const i=get("ings",id);return i?`<div class="row"><div class="grow">${esc(i.name)}</div><b>${esc(amountText(i,q))}</b></div>`:""}).join("")}</div>
-      ${m.pending?"":`<div class="btns"><button class="p" data-act="cook">Újra megfőztem</button></div>`}
+      ${m.pending||m.whole?"":`<div class="btns"><button class="p" data-act="cook">Újra megfőztem</button></div>`}
       <div class="btns"><button data-act="edit">Recept szerkesztése</button><button class="d" data-act="delMeal">Törlés</button></div>`;
     }
     return h+`</div>`;
@@ -799,7 +803,9 @@ document.addEventListener("focusin",e=>{
   t.addEventListener("blur",()=>t.removeEventListener("click",tap),{once:true});
 });
 function numbers(){
-  if($("#total")){const t=totalOf(draft.items);$("#total").textContent=kc(t);if($("#res"))$("#res").innerHTML=weighResult(draft,t)}
+  if($("#total")){const t=totalOf(draft.items);$("#total").textContent=kc(t);
+    const goal=goals[who]||0, mine=log.filter(x=>x.day===addDay()&&whoOf(x)===who), left=goal+bonusOf(mine)-eatenOf(mine)-t;
+    $("#left").textContent=!goal?"":left<0?dayWord()+": "+kc(-left)+" a keret felett":dayWord()+": még "+kc(left)+" fér";if($("#res"))$("#res").innerHTML=weighResult(draft,t)}
   if($("#ttotal")){const t=totalOf(temp.items);$("#ttotal").textContent=kc(t);$("#res").innerHTML=weighResult(temp,t)}
 }
 function go(t){$("#view").classList.remove("searching");editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;allIngs=false;showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";ai=aiEmpty();render();$("#view").scrollTo(0,0)}
@@ -825,7 +831,25 @@ function saveMeal(asNew,later){
 function clearDraft(){draft={items:{},name:"",id:null,pot:"",weight:"",portion:""};saveDraft()}
 
 const acts={
-  saveMeal:()=>saveMeal(false), saveNew:()=>saveMeal(true), saveLater:()=>saveMeal(false,true),
+  saveMeal:()=>saveMeal(false), saveNew:()=>saveMeal(true), 
+  eatDraft(){
+    const items={};
+    for(const [id,q] of Object.entries(draft.items))if(get("ings",id)&&num(q))items[id]=num(q);
+    if(!Object.keys(items).length)return alert("Pipálj be legalább egy alapanyagot, mennyiséggel.");
+    const name=draft.name.trim();
+    if(name){
+      const old=list("meals").find(m=>m.name.toLowerCase()===name.toLowerCase());
+      if(old&&!old.whole)return alert("Már van ilyen nevű kaja, adj másik nevet.");
+      put("meals",{...(old||{id:uid(),name}),items,whole:true});
+    }
+    log.push({id:uid(),who,day:addDay(),name:name||"Összerakott étel",g:0,kcal:totalOf(items),amt:whatText(items)});store(LKEY,log);
+    clearDraft();go("meals");toast(wrote());
+  },
+  eatMeal(d){
+    const m=get("meals",d.id);
+    log.push({id:uid(),who,day:d.day,name:m.name,g:0,kcal:totalOf(m.items),amt:whatText(m.items)});store(LKEY,log);redraw();toast(d.day===today()?"Beírva a mai napodhoz":"Beírva: "+(d.day===dayShift(1)?"holnapra":dateText(d.day)));
+  },
+  saveLater:()=>saveMeal(false,true),
   cookLater(){
     const items={};
     for(const [id,q] of Object.entries(temp.items))if(num(q))items[id]=num(q);
@@ -1011,7 +1035,7 @@ document.addEventListener("click",e=>{
 document.addEventListener("input",e=>{
   const t=e.target, d=t.dataset;
   if(t.id==="search"){query=t.value;filter()}
-  else if(t.id==="mname"){draft.name=t.value;saveDraft()}
+  else if(t.id==="mname"||t.id==="ename"){draft.name=t.value;saveDraft();const o=$(t.id==="mname"?"#ename":"#mname");if(o)o.value=t.value}
   else if(d.take){const b=batchesOf(get("meals",openMeal)).find(x=>x.id===d.take), g=num(t.value);$("#take-"+b.id).innerHTML=!g?"":g>b.net?`<div class="warn">Ez több, mint az egész adag (${fmt(b.net)} g).</div>`:`${fmt(g)} g = <b>${kc(b.kcal/b.net*g)}</b>`}
   else if(d.qty){draft.items[d.qty]=typed(draft,d.qty,t.value);saveDraft();numbers()}
   else if(d.tqty){temp.items[d.tqty]=typed(temp,d.tqty,t.value);numbers()}
