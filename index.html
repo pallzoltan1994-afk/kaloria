@@ -322,6 +322,7 @@ function takeHtml(m){
   <label class="f">Mennyit veszel ki? (g)</label><input data-take="${b.id}" inputmode="decimal" placeholder="pl. 300">
   <div class="res" id="take-${b.id}"></div>
   <div class="btns"><button class="p" data-act="eat" data-id="${b.id}">Kiveszem</button></div>
+  <div class="btns"><button data-act="toIng" data-id="${b.id}">🥚 Felveszem alapanyagnak</button></div>
   <button class="small d" data-act="done" data-id="${b.id}">Elfogyott, törlöm</button></div>`).join("");
 }
 /* Napló: ki mennyit vett ki. Telefononként saját, nem része a közös listának. */
@@ -990,6 +991,16 @@ const acts={
   calNext(){shiftMonth(1)},
   calDay(d){calDay=d.day;const y=$("#view").scrollTop;render();$("#view").scrollTo(0,y)},
   cook(){const m=get("meals",openMeal);temp={items:asText(m.items),pot:"",weight:"",portion:"",...fatState(m)};cooking=true;render();$("#view").scrollTo(0,0)},
+  /* Lemért adagból alapanyag: a 100 g kalóriája átkerül, zsírlevonással együtt. */
+  toIng(d){
+    const m=get("meals",openMeal), b=batchesOf(m).find(x=>x.id===d.id);
+    const name=(prompt("Milyen néven vegyem fel az alapanyagok közé?",m.name+" (kész)")||"").trim();
+    if(!name)return;
+    const kcal=Math.round(b.kcal/b.net*1000)/10, old=list("ings").find(x=>x.name.toLowerCase()===name.toLowerCase());
+    if(old&&!confirm("Már van „"+old.name+"” alapanyag. Átírjam a kalóriáját "+fmt(kcal)+" kcal / 100 g-ra?"))return;
+    put("ings",{id:old?old.id:uid(),name:old?old.name:name,type:"g",kcal,...(old&&old.pack&&old.type==="g"?{pack:old.pack}:{})});
+    toast("Felvéve: "+name+", "+fmt(kcal)+" kcal / 100 g");
+  },
   back(){cooking=false;render()},
   edit(){
     const m=get("meals",openMeal);
