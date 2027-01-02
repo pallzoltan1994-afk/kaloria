@@ -103,6 +103,11 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2
 .daylinks .wide,.daylinks [data-go],.daylinks [data-act="toggleLog"]{grid-column:1/-1}
 /* minden Mégse gomb: világító piros buborék */
 button.cancel,button[data-act="cancel"],button[data-act="cancelRoutine"]{background:#ff4d5e;color:#fff;border:0;border-radius:999px;box-shadow:0 0 10px rgba(255,77,94,.7),inset 0 2px 3px rgba(255,255,255,.35);flex:none;align-self:center;justify-self:center;min-height:32px;padding:4px 16px;font-size:13px}
+.modes{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:4px}
+button.mode{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 4px;border-radius:16px;font-size:13px}
+button.mode span{font-size:22px}
+button.mode.on{background:var(--acc);color:var(--accink)}
+button.clearlink{background:none;color:var(--mut);font-size:13px;min-height:36px;margin-top:10px;text-decoration:underline}
 .chefbtn{margin:0 0 12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 button.chip{min-height:40px;padding:6px 14px;font-size:14px}
@@ -676,6 +681,17 @@ function cookView(m){
 }
 
 /* Ugyanaz a színsor a kajáknál, az alapanyagoknál és az edényeknél. */
+/* Mi legyen az összeállítással: egyszerre csak a választott lehetőség mezői látszanak. */
+let finish="";
+function finishCard(){
+  const mode=(m,ic,text)=>`<button class="mode ${finish===m?"on":""}" data-act="finish" data-m="${m}"><span>${ic}</span>${text}</button>`;
+  const name=`<label class="f">Kaja neve${finish==="eat"?" (nem kötelező)":""}</label><input id="mname" placeholder="pl. reggeli saláta" value="${esc(draft.name)}">`;
+  let h=`<div class="card"><h2>${draft.id?"Kaja módosítása":"Mi legyen vele?"}</h2><div class="modes">${mode("eat","🍽️","Megeszem")}${mode("weigh","⚖️","Lemérem")}${mode("later","⏳","Még sül")}</div>`;
+  if(finish==="eat")h+=`<div class="mut">Nem kell lemérni: az egész adag bekerül a naplóba.</div>${dayPicker()}${name}<div class="btns"><button class="p" data-act="eatDraft">Beírom</button></div>`;
+  if(finish==="weigh")h+=`${weighHtml(draft)}${name}<div class="btns"><button class="p" data-act="saveMeal">${draft.id?"Módosítás mentése":"Mentés"}</button>${draft.id?`<button data-act="saveNew">Mentés újként</button>`:""}</div>`;
+  if(finish==="later")h+=`<div class="mut">Ha megsült, a Kaják között méred le.</div>${name}<div class="btns"><button class="p" data-act="saveLater">Mentés későbbre</button></div>`;
+  return h+`<div class="links"><button class="clearlink" data-act="clear">Törlés, újrakezdés</button></div></div>`;
+}
 const colorOf=n=>["#1d6fb8","#2e9e5b","#8a4fc7","#d1477a","#c78a00"][n%5];
 const views={
 calc(){
@@ -687,15 +703,7 @@ calc(){
   <div class="card"><input id="search" placeholder="Keresd meg, mi kell bele…" value="${esc(query)}">
   <div id="rows">${all.map((i,n)=>itemRow(i,i.id in draft.items,colorOf(n))).join("")}</div>
   <div class="links" id="allBox"><button class="small" data-act="toggleAll">${allIngs?"▲ Összecsukás":"▼ Mind mutatása ("+all.length+")"}</button></div></div>
-  <div class="card"><h2>🍽️ Megeszem egyben</h2><div class="mut">Nem kell lemérni: az egész adag bekerül a naplóba.</div>${dayPicker()}
-  <label class="f">Név, ha gyakran eszed (nem kötelező)</label><input id="ename" placeholder="pl. reggeli saláta" value="${esc(draft.name)}">
-  <div class="btns"><button class="p" data-act="eatDraft">Megeszem</button></div></div>
-  <div class="card"><h2>Kész kaja lemérése</h2>${weighHtml(draft)}</div>
-  <div class="card"><h2>${draft.id?"Kaja módosítása":"Mentés kajaként"}</h2>
-  <input id="mname" placeholder="Kaja neve" value="${esc(draft.name)}">
-  <div class="btns"><button data-act="saveLater">⏳ Még sül, mentés későbbre</button></div>
-  <div class="btns"><button class="p" data-act="saveMeal">${draft.id?"Módosítás mentése":"Mentés"}</button>
-  ${draft.id?`<button data-act="saveNew">Mentés újként</button>`:""}<button class="d" data-act="clear">Törlés, újrakezdés</button></div></div>`;
+  ${finishCard()}`;
 },
 meals(){
   if(calendar)return calendarView();
@@ -812,7 +820,7 @@ function numbers(){
     $("#left").textContent=!goal?"":left<0?dayWord()+": "+kc(-left)+" a keret felett":dayWord()+": még "+kc(left)+" fér";if($("#res"))$("#res").innerHTML=weighResult(draft,t)}
   if($("#ttotal")){const t=totalOf(temp.items);$("#ttotal").textContent=kc(t);$("#res").innerHTML=weighResult(temp,t)}
 }
-function go(t){$("#view").classList.remove("searching");editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;allIngs=false;showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";ai=aiEmpty();render();$("#view").scrollTo(0,0)}
+function go(t){$("#view").classList.remove("searching");editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;allIngs=false;finish="";showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";ai=aiEmpty();render();$("#view").scrollTo(0,0)}
 function openIt(id){
   cooking=false;
   if(openMeal===id){openMeal=temp=null}else{openMeal=id;const m=get("meals",id);temp={items:asText((m.pending||m).items),pot:m.pending?.pot||"",weight:"",portion:"",...fatState(m)}}
@@ -832,10 +840,11 @@ function saveMeal(asNew,later){
   put("meals",cookedNow?withBatches(meal,[...batchesOf(meal),newBatch(items,netWeight(draft),fatOf(draft))]):meal);
   clearDraft();go("meals");toast(later&&!cookedNow?name+": ha megsült, itt mérd le":name+" elmentve a kaják közé");
 }
-function clearDraft(){draft={items:{},name:"",id:null,pot:"",weight:"",portion:""};saveDraft()}
+function clearDraft(){finish="";draft={items:{},name:"",id:null,pot:"",weight:"",portion:""};saveDraft()}
 
 const acts={
   saveMeal:()=>saveMeal(false), saveNew:()=>saveMeal(true), 
+  finish(d){finish=finish===d.m?"":d.m;redraw()},
   eatDraft(){
     const items={};
     for(const [id,q] of Object.entries(draft.items))if(get("ings",id)&&num(q))items[id]=num(q);
@@ -843,8 +852,7 @@ const acts={
     const name=draft.name.trim();
     if(name){
       const old=list("meals").find(m=>m.name.toLowerCase()===name.toLowerCase());
-      if(old&&!old.whole)return alert("Már van ilyen nevű kaja, adj másik nevet.");
-      put("meals",{...(old||{id:uid(),name}),items,whole:true});
+      if(!old||old.whole)put("meals",{...(old||{id:uid(),name}),items,whole:true});
     }
     log.push({id:uid(),who,day:addDay(),name:name||"Összerakott étel",g:0,kcal:totalOf(items),amt:whatText(items)});store(LKEY,log);
     clearDraft();go("meals");toast(wrote());
@@ -983,7 +991,7 @@ const acts={
   edit(){
     const m=get("meals",openMeal);
     if(Object.keys(draft.items).length&&draft.id!==m.id&&!confirm("A Főzés fülön lévő, el nem mentett összeállítás elvész. Folytatod?"))return;
-    draft={items:asText(m.items),name:m.name,id:m.id,pot:"",weight:"",portion:"",...fatState(m)};saveDraft();go("calc");
+    draft={items:asText(m.items),name:m.name,id:m.id,pot:"",weight:"",portion:"",...fatState(m)};saveDraft();go("calc");finish="weigh";render();
   },
   delMeal(){if(confirm("Törlöd ezt a kaját?")){drop("meals",openMeal);if(draft.id===openMeal)clearDraft();openMeal=temp=null;render()}},
   cancel(){editIng=editPot=null;render()},
