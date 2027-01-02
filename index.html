@@ -99,6 +99,10 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--acc);outline-offset:2
 .aiimg{display:block;max-width:100%;max-height:220px;margin:12px auto;border-radius:14px}
 .daypick{justify-content:center;margin:0 0 10px}
 .total small{display:block;font-size:13px;font-weight:600;color:var(--mut)}
+.daylinks{display:grid;grid-template-columns:1fr 1fr}
+.daylinks .wide,.daylinks [data-go],.daylinks [data-act="toggleLog"]{grid-column:1/-1}
+/* minden Mégse gomb: világító piros buborék */
+button.cancel,button[data-act="cancel"],button[data-act="cancelRoutine"]{background:#ff4d5e;color:#fff;border:0;border-radius:999px;box-shadow:0 0 10px rgba(255,77,94,.7),inset 0 2px 3px rgba(255,255,255,.35);flex:none;align-self:center;justify-self:center;min-height:32px;padding:4px 16px;font-size:13px}
 .chefbtn{margin:0 0 12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 button.chip{min-height:40px;padding:6px 14px;font-size:14px}
@@ -568,7 +572,7 @@ const chefKcal=r=>r.ingredients.reduce((sum,x)=>{const i=chefMatch(x);return sum
 function chefCard(){
   if(!chef.open)return `<div class="btns chefbtn"><button data-act="chefToggle">🍳 Mit főzzek?</button></div>`;
   let h=`<div class="card" id="chefBox"><h2>🍳 Mit főzzek?</h2>`;
-  if(!aiKey())return h+`<div class="mut">Ehhez egyszer be kell írnod az API-kulcsot ezen a telefonon.</div><div class="btns"><button class="p" data-go="save">Beállítás megnyitása</button><button data-act="chefToggle">Mégse</button></div></div>`;
+  if(!aiKey())return h+`<div class="mut">Ehhez egyszer be kell írnod az API-kulcsot ezen a telefonon.</div><div class="btns"><button class="p" data-go="save">Beállítás megnyitása</button><button class="cancel" data-act="chefToggle">Mégse</button></div></div>`;
   h+=`<div class="mut">Koppints arra, ami van itthon.</div><div class="chips">${list("ings").map(i=>`<button class="chip ${chef.have[i.id]?"on":""}" data-act="chefHave" data-id="${i.id}">${esc(i.name)}</button>`).join("")}</div>
   <label class="f">Még van itthon</label><input id="chefExtra" placeholder="pl. cukkini, hagyma, csirkemell" value="${esc(chef.extra)}">
   <label class="f">Hány napra?</label><div class="chips">${[1,2,3].map(n=>`<button class="chip ${chef.days===n?"on":""}" data-act="chefDays" data-n="${n}">${n} nap</button>`).join("")}</div>
@@ -600,7 +604,7 @@ function todayHtml(){
   <div class="dayrow"><div><b>${round(eaten)}</b><span class="mut">elfogyasztva</span></div>
   <div class="ring">${ring}<div class="mid"><b>${goal?round(Math.abs(left)):"–"}</b><span class="mut">${!goal?"nincs keret":over?"kcal túllépés":"kcal fér még"}</span></div></div>
   <div><b>${goal?round(limit):"–"}</b><span class="mut">napi keret</span>${bonus?`<span class="burn">🏃 +${round(bonus)}</span>`:""}</div></div>
-  <div class="links"><button class="small" data-act="toggleEat">${showEat?"Mégse":"🍴 Ettem valamit"}</button><button class="small" data-act="toggleAi">${ai.open?"Mégse":"📷 Kérdezd Claude-ot"}</button><button class="small" data-act="toggleMove">${showMove?"Mégse":"🏃 Mozgás"}</button>${goal?"":`<button class="small" data-go="save">Keret megadása a Beállításban</button>`}${t.length?`<button class="small" data-act="toggleLog">${showLog?"▲ Bezárás":"▼ Részletek ("+t.length+")"}</button>`:""}</div>
+  <div class="links daylinks"><button class="small ${showEat?"cancel":""}" data-act="toggleEat">${showEat?"Mégse":"🍴 Ettem valamit"}</button><button class="small ${showMove?"cancel":""}" data-act="toggleMove">${showMove?"Mégse":"🏃 Mozgás"}</button><button class="small wide ${ai.open?"cancel":""}" data-act="toggleAi">${ai.open?"Mégse":"📷 Kérdezd Claude-ot"}</button>${goal?"":`<button class="small" data-go="save">Keret megadása a Beállításban</button>`}${t.length?`<button class="small" data-act="toggleLog">${showLog?"▲ Bezárás":"▼ Részletek ("+t.length+")"}</button>`:""}</div>
   ${eatForm()}${aiForm()}${moveForm()}${logList(showLog?t:[],true)}</div>`+routineButtons();
 }
 function weighHtml(s){
