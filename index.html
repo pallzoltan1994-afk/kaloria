@@ -304,6 +304,8 @@ const totalOf=items=>Object.entries(items).reduce((s,[id,q])=>{const i=get("ings
 /* ---- kész kaja: edény levonása, 100 g és adag ---- */
 /* Minden főzés külön adag (batch) marad, amíg ki nem törlik. A régi "last" mezőt is olvassuk. */
 const batchesOf=m=>m.batches||(m.last&&m.last.net?[{id:"regi",date:m.last.date,kcal:m.last.kcal,net:m.last.net}]:[]);
+/* Egyben megevős kaja csak addig, amíg nincs lemérve vagy sütőben. */
+const isWhole=m=>!!m.whole&&!m.pending&&!batchesOf(m).length;
 function withBatches(m,batches){const x={...m,batches};delete x.last;return x}
 const whatText=items=>Object.entries(items).map(([id,q])=>{const i=get("ings",id);return i?`${i.name} ${amountText(i,num(q))}`:""}).filter(Boolean).join(", ");
 /* Kiöntött zsír: becsült levonás százalékban, a kajánál megjegyezve. */
@@ -714,13 +716,13 @@ meals(){
     const open=openMeal===m.id, color=colorOf(n);
     let h=`<div class="card meal" style="--c:${color}"><div class="row tap" data-open="${m.id}"><span class="ico" aria-hidden="true">${["🍲","🥗","🍝","🍛","🥘"][n%5]}</span><div class="grow"><b>${esc(m.name)}</b>
     ${m.pending?`<div class="burn">⏳ Még nincs lemérve</div>`:batchesOf(m).length?`<div class="mut">Elmentett főzés: ${batchesOf(m).length} db</div>`:""}</div>
-    <div class="kcal">${kc(totalOf(m.items))}</div><span class="chev" aria-hidden="true">${open?"−":"+"}</span></div>${m.whole?`<div class="btns"><button class="p" data-act="eatMeal" data-id="${m.id}" data-day="${today()}">🍽️ Megettem ma</button><button data-act="eatMeal" data-id="${m.id}" data-day="${dayShift(1)}">Holnapra</button>${addDay()!==today()&&addDay()!==dayShift(1)?`<button data-act="eatMeal" data-id="${m.id}" data-day="${addDay()}">${dateText(addDay())}</button>`:""}</div>`:""}`;
+    <div class="kcal">${kc(totalOf(m.items))}</div><span class="chev" aria-hidden="true">${open?"−":"+"}</span></div>${isWhole(m)?`<div class="btns"><button class="p" data-act="eatMeal" data-id="${m.id}" data-day="${today()}">🍽️ Megettem ma</button><button data-act="eatMeal" data-id="${m.id}" data-day="${dayShift(1)}">Holnapra</button>${addDay()!==today()&&addDay()!==dayShift(1)?`<button data-act="eatMeal" data-id="${m.id}" data-day="${addDay()}">${dateText(addDay())}</button>`:""}</div>`:""}`;
     if(open){
       if(m.pending)h+=`<div class="box"><h2>⏳ Megsült? Mérd le</h2><div class="row"><div class="grow">Belement összesen</div><b id="ttotal"></b></div>${weighHtml(temp)}
       <div class="btns"><button class="p" data-act="cooked">Súly mentése</button><button class="d" data-act="dropPending">Elvetem</button></div></div>`;
-      h+=`${m.whole?"":`<div class="box take"><h2>Kiveszek belőle</h2>${takeHtml(m)}</div>`}
+      h+=`${isWhole(m)||(m.pending&&!batchesOf(m).length)?"":`<div class="box take"><h2>Kiveszek belőle</h2>${takeHtml(m)}</div>`}
       <div class="box need"><h2>Miből mennyi kell</h2>${Object.entries(m.items).map(([id,q])=>{const i=get("ings",id);return i?`<div class="row"><div class="grow">${esc(i.name)}</div><b>${esc(amountText(i,q))}</b></div>`:""}).join("")}</div>
-      ${m.pending||m.whole?"":`<div class="btns"><button class="p" data-act="cook">Újra megfőztem</button></div>`}
+      ${m.pending||isWhole(m)?"":`<div class="btns"><button class="p" data-act="cook">Újra megfőztem</button></div>`}
       <div class="btns"><button data-act="edit">Recept szerkesztése</button><button class="d" data-act="delMeal">Törlés</button></div>`;
     }
     return h+`</div>`;
@@ -820,7 +822,7 @@ function numbers(){
     $("#left").textContent=!goal?"":left<0?dayWord()+": "+kc(-left)+" a keret felett":dayWord()+": még "+kc(left)+" fér";if($("#res"))$("#res").innerHTML=weighResult(draft,t)}
   if($("#ttotal")){const t=totalOf(temp.items);$("#ttotal").textContent=kc(t);$("#res").innerHTML=weighResult(temp,t)}
 }
-function go(t){$("#view").classList.remove("searching");editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;allIngs=false;finish="";showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";ai=aiEmpty();render();$("#view").scrollTo(0,0)}
+function go(t){if(draft.id&&(t==="meals"||t==="save"))clearDraft();$("#view").classList.remove("searching");editRoutine=null;calendar=false;tab=t;editIng=editPot=openMeal=temp=null;cooking=false;allIngs=false;finish="";showLog=showMove=showEat=false;eatId=null;quickText="";quickChoice={};query="";ai=aiEmpty();render();$("#view").scrollTo(0,0)}
 function openIt(id){
   cooking=false;
   if(openMeal===id){openMeal=temp=null}else{openMeal=id;const m=get("meals",id);temp={items:asText((m.pending||m).items),pot:m.pending?.pot||"",weight:"",portion:"",...fatState(m)}}
@@ -835,7 +837,8 @@ function saveMeal(asNew,later){
   const old=!asNew&&draft.id?get("meals",draft.id):null;
   if(!old&&list("meals").some(m=>m.name.toLowerCase()===name.toLowerCase()))return alert("Már van ilyen nevű kaja, adj másik nevet.");
   const meal=withFat({...(old||{id:uid()}),name,items},draft);
-  const cookedNow=num(draft.weight)&&netWeight(draft)>0;
+  const cookedNow=!later&&num(draft.weight)&&netWeight(draft)>0;
+  if(cookedNow||later)delete meal.whole;
   if(cookedNow)delete meal.pending;else if(later)meal.pending={items,pot:draft.pot};
   put("meals",cookedNow?withBatches(meal,[...batchesOf(meal),newBatch(items,netWeight(draft),fatOf(draft))]):meal);
   clearDraft();go("meals");toast(later&&!cookedNow?name+": ha megsült, itt mérd le":name+" elmentve a kaják közé");
@@ -852,7 +855,7 @@ const acts={
     const name=draft.name.trim();
     if(name){
       const old=list("meals").find(m=>m.name.toLowerCase()===name.toLowerCase());
-      if(!old||old.whole)put("meals",{...(old||{id:uid(),name}),items,whole:true});
+      if(!old||isWhole(old))put("meals",{...(old||{id:uid(),name}),items,whole:true});
     }
     log.push({id:uid(),who,day:addDay(),name:name||"Összerakott étel",g:0,kcal:totalOf(items),amt:whatText(items)});store(LKEY,log);
     clearDraft();go("meals");toast(wrote());
@@ -879,7 +882,7 @@ const acts={
     if(!num(temp.weight))return alert("Írd be a kész kaja súlyát.");
     const net=netWeight(temp);
     if(net<=0)return alert("A mért súly kisebb, mint az edény.");
-    const done=withFat(withBatches(m,[...batchesOf(m),newBatch(temp.items,net,fatOf(temp))]),temp);delete done.pending;
+    const done=withFat(withBatches(m,[...batchesOf(m),newBatch(temp.items,net,fatOf(temp))]),temp);delete done.pending;delete done.whole;
     put("meals",done);toast("Főzés elmentve");
     cooking=false;render();$("#view").scrollTo(0,0);
   },
@@ -1003,7 +1006,7 @@ const acts={
   delPot(){if(confirm("Törlöd ezt az edényt?")){drop("pots",editPot);editPot=null;render()}},
   export(){
     const a=document.createElement("a");
-    a.href=URL.createObjectURL(new Blob([JSON.stringify({...db,log,goals,meas,routines},null,1)],{type:"application/json"}));
+    a.href=URL.createObjectURL(new Blob([JSON.stringify({...db,log,goals,meas,routines,movePct},null,1)],{type:"application/json"}));
     a.download="kaloria-mentes-"+new Date().toISOString().slice(0,10)+".json";
     a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }
@@ -1031,7 +1034,8 @@ function merge(data){
     if(x&&okId(x.id)&&PEOPLE.includes(x.who)&&typeof x.name==="string"&&ICONS.includes(x.icon)&&Number.isFinite(x.kcal)&&Number.isInteger(x.times)&&!routines.some(y=>y.id===x.id)){routines.push(x);n++}
   saveRoutines();
   for(const name of PEOPLE)if(!goals[name]&&Number.isFinite(data.goals?.[name])){goals[name]=data.goals[name];n++}
-  store("kaloria-meresek",meas);store("kaloria-keretek",goals);store(LKEY,log);saveDb();return n;
+  for(const name of PEOPLE){const p=data.movePct?.[name];if(movePct[name]===undefined&&Number.isFinite(p)&&p>=0&&p<=100){movePct[name]=p;n++}}
+  store("kaloria-mozgas",movePct);store("kaloria-meresek",meas);store("kaloria-keretek",goals);store(LKEY,log);saveDb();return n;
 }
 
 document.addEventListener("click",e=>{
